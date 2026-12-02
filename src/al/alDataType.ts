@@ -1,4 +1,3 @@
-import { StringFunctions } from "../additional/stringFunctions";
 import { ALDataTypes } from "./alDataTypes";
 
 
@@ -167,12 +166,12 @@ export class ObjectDataType implements ALDataType {
     }
 
     getStringForDataType(): string {
-        // Use quotes if necessary
-        if (StringFunctions.containsSpecialChars(this.name)) {
-            return `${this.type} "${this.name}"`;
+        // Names that are not plain identifiers have to be quoted, e.g. "Sales Header" or "No. Series"
+        if (this.name === '' || /^[A-Za-z_][A-Za-z0-9_]*$/.test(this.name)) {
+            return `${this.type} ${this.name}`;
         }
         else {
-            return `${this.type} ${this.name}`;
+            return `${this.type} "${this.name}"`;
         }
     }
 }

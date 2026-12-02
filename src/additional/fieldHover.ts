@@ -1,103 +1,96 @@
-import * as tsl from '../translation/translationService';
-import { CancellationToken, commands, Position, Range, TextDocument, workspace, Hover } from "vscode";
+import * as vscode from 'vscode';
+import { getTranslationsFromBaseApp } from '../translation/translationService';
 
-function getFullPhraseInQuotes(document: TextDocument, position: Position): string | undefined {
-    const lineText = document.lineAt(position.line).text;
-    const charPos = position.character;
-
-    // Helper function to find matching quote pair
-    const findQuotePair = (quoteChar: string): { start: number; end: number } | null => {
-        // Find the last opening quote before cursor
-        let start = -1;
-        for (let i = charPos - 1; i >= 0; i--) {
-            if (lineText[i] === quoteChar) {
-                start = i;
-                break;
-            }
-        }
-
-        if (start === -1) {
-            return null;
-        }
-
-        // Find the first closing quote after start (or at cursor position)
-        let end = -1;
-        for (let i = start + 1; i < lineText.length; i++) {
-            if (lineText[i] === quoteChar) {
-                end = i;
-                break;
-            }
-        }
-
-        // Check if cursor is actually within this quote pair
-        if (start > -1 && end > start && charPos > start && charPos <= end) {
-            return { start, end };
-        }
-
-        return null;
-    };
-
-    // Try single quotes first
-    let quotePair = findQuotePair("'");
-
-    // If not in single quotes, try double quotes
-    if (!quotePair) {
-        quotePair = findQuotePair('"');
-    }
-
-    // If we found valid quotes, extract the content
-    if (quotePair) {
-        const extractedText = lineText.substring(quotePair.start + 1, quotePair.end).trim();
-
-        // Return only if we have actual content
-        if (extractedText.length > 0) {
-            return extractedText;
-        }
-    }
-
-    // If not inside quotes or empty content, fall back to original word extraction
-    const defaultRange = document.getWordRangeAtPosition(position);
-    if (!defaultRange) {
-        return undefined;
-    }
-    return document.getText(defaultRange).replace(/["']/g, "").trim();
+interface LineScan {
+    /** Positions of the opening and closing quote of every quoted name ("...") and text ('...') */
+    quoted: { start: number, end: number }[];
+    /** Position of the `//` that starts a comment, -1 if the line has none */
+    commentStart: number;
 }
 
-exports.FieldHoverProvider = class FieldHoverProvider {
-    /**
-     * returns the translation of symbols
-     * 
-     * @param {vscode.TextDocument} document 
-     * @param {vscode.Position} position 
-     * @param {vscode.CancellationToken} token 
-     * 
-     * @returns {vscode.ProviderResult<vscode.Hover>}
-     */
-    async provideHover(document: TextDocument, position: Position, token: CancellationToken) {
+function scanLine(lineText: string): LineScan {
+    const scan: LineScan = { quoted: [], commentStart: -1 };
+    let pos = 0;
+    while (pos < lineText.length) {
+        const char = lineText[pos];
+        if (char === '/' && lineText[pos + 1] === '/') {
+            scan.commentStart = pos;
+            break;
+        }
+        if (char === '"' || char === "'") {
+            let end = pos + 1;
+            while (end < lineText.length && lineText[end] !== char) {
+                end++;
+            }
+            // AL escapes an apostrophe inside a text by doubling it
+            while (char === "'" && lineText[end + 1] === "'") {
+                end += 2;
+                while (end < lineText.length && lineText[end] !== char) {
+                    end++;
+                }
+            }
+            if (end >= lineText.length) {
+                break;
+            }
+            scan.quoted.push({ start: pos, end });
+            pos = end;
+        }
+        pos++;
+    }
+    return scan;
+}
+
+/**
+ * Returns the text between the pair of single or double quotes that surrounds a position in a line,
+ * e.g. the field name "Sell-to Customer No." when the cursor is anywhere inside of it.
+ */
+export function getQuotedPhraseAt(lineText: string, charPos: number): string | undefined {
+    const section = scanLine(lineText).quoted.find(quoted => charPos > quoted.start && charPos <= quoted.end);
+    if (!section) {
+        return undefined;
+    }
+    const phrase = lineText.substring(section.start + 1, section.end).trim();
+    return (lineText[section.start] === "'" ? phrase.replace(/''/g, "'") : phrase) || undefined;
+}
+
+/**
+ * Returns the text a hover at a position translates: the quoted name or text around the position,
+ * otherwise the word at the position. Comments are not translated.
+ * @param wordAtPosition The word the editor finds at the position
+ */
+export function getHoverPhrase(lineText: string, charPos: number, wordAtPosition: string | undefined): string | undefined {
+    const commentStart = scanLine(lineText).commentStart;
+    if (commentStart !== -1 && charPos >= commentStart) {
+        return undefined;
+    }
+    return getQuotedPhraseAt(lineText, charPos) || (wordAtPosition || '').replace(/["']/g, '').trim() || undefined;
+}
+
+/**
+ * Shows the Microsoft Base App translation of the name or text under the mouse.
+ * It works on the text alone and does not ask the AL language server, so it also covers declarations,
+ * captions and the source of other apps (.dal files).
+ */
+export class FieldHoverProvider implements vscode.HoverProvider {
+    async provideHover(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.Hover | undefined> {
+        if (!vscode.workspace.getConfiguration('alNavigator').get<boolean>('enableHoverProviders', false)) {
+            return undefined;
+        }
         try {
-            const definitions: any = await commands.executeCommand('vscode.executeDefinitionProvider', document.uri, position);
-
-            if (token.isCancellationRequested) {
+            const wordRange = document.getWordRangeAtPosition(position);
+            const phrase = getHoverPhrase(document.lineAt(position.line).text, position.character, wordRange ? document.getText(wordRange) : undefined);
+            if (!phrase) {
                 return undefined;
             }
 
-            const definition = definitions && definitions[0];
-            if (!definition || token.isCancellationRequested) {
+            const translations = await getTranslationsFromBaseApp(phrase, false);
+            if (translations.length === 0 || token.isCancellationRequested) {
                 return undefined;
             }
 
-            const currentPhrase = getFullPhraseInQuotes(document, position);
-            if (!currentPhrase) {
-                return undefined;
-            }
-
-            let translations = await tsl.showBaseAppTranslation(currentPhrase, false, false, false);
-            if (translations.length > 0) {
-                return new Hover(`${translations} (translated by AL Navigator)`);
-            }
+            return new vscode.Hover(`${translations.join(', ')} (translated by AL Navigator)`);
         } catch (error) {
-            // Silently fail for hover provider - don't show errors to user
-            console.error('Error in hover provider:', error);
+            // A hover must never show errors, e.g. when the translation file cannot be downloaded
             return undefined;
         }
     }

@@ -1,135 +1,116 @@
 import * as vscode from 'vscode';
-import * as fs from "fs";
-import {
-    baseAppTranslationFiles,
-    localBaseAppTranslationFiles,
-} from "../external_resources/BaseAppTranslationFiles";
-import { readFileSync } from "fs";
+import * as fs from 'fs';
+import { baseAppTranslationFiles, localBaseAppTranslationFiles } from '../external_resources/BaseAppTranslationFiles';
 
+// Parsing a translation file takes long, so every language is parsed only once per session
+const translationMaps = new Map<string, Map<string, string[]>>();
+
+// A failed download is not repeated right away, otherwise every hover would start a new one
+const DOWNLOAD_RETRY_INTERVAL_MS = 5 * 60 * 1000;
+const failedDownloads = new Map<string, number>();
+
+/**
+ * Looks up the Microsoft Base App translation of a text and optionally shows it and copies it to the clipboard.
+ * @param reverse true to translate from the target language to English
+ */
 export async function showBaseAppTranslation(searchString: string | undefined, reverse: boolean, showTranslation: boolean, copyToClipboard: boolean): Promise<string[]> {
-    // console.log("Running: showBaseAppTranslation");
     let translations: string[];
     try {
         translations = await getTranslationsFromBaseApp(searchString, reverse);
-    }
-    catch (error) {
+    } catch (error) {
         vscode.window.showErrorMessage((error as Error).message);
-        return;
+        return [];
     }
-    // console.log("Done: showBaseAppTranslation");
 
+    if (copyToClipboard && translations.length > 0) {
+        await vscode.env.clipboard.writeText(translations[0]);
+    }
     if (showTranslation) {
-        if (translations.length === 0) {
-            vscode.window.showInformationMessage(`No translation found for "${searchString}"`);
-        }
-        else {
-            vscode.window.showInformationMessage(`Input: "${searchString}, translation: ${translations}"`);
-        }
-    }
-
-    if (copyToClipboard) {
-        vscode.env.clipboard.writeText(translations[0]);
+        vscode.window.showInformationMessage(
+            translations.length === 0
+                ? `No translation found for "${searchString}"`
+                : `Translation of "${searchString}": ${translations.join(' | ')}${copyToClipboard ? ' (copied to clipboard)' : ''}`
+        );
     }
     return translations;
 }
 
 export async function getTranslationsFromBaseApp(searchString: string | undefined, reverse: boolean): Promise<string[]> {
-    let config = vscode.workspace.getConfiguration("alNavigator");
-    let maxNoOfTranslations: number = config.get('maxNoOfShownTranslations');
-    let targetLanguage: string = config.get('translationTargetLanguage');
-    let translations: string[];
-    const baseAppTranslationMap = await getBaseAppTranslationMap(targetLanguage);
-    if (baseAppTranslationMap !== undefined) {
-        translations = matchTranslationsFromTranslationMap(baseAppTranslationMap, searchString, maxNoOfTranslations, reverse);
-    }
-    return translations;
+    const config = vscode.workspace.getConfiguration('alNavigator');
+    const maxNoOfTranslations = config.get<number>('maxNoOfShownTranslations', 1);
+    const targetLanguage = config.get<string>('translationTargetLanguage', 'de-de');
+
+    const translationMap = await getBaseAppTranslationMap(targetLanguage);
+    return translationMap ? matchTranslationsFromTranslationMap(translationMap, searchString, maxNoOfTranslations, reverse) : [];
 }
 
+/**
+ * Returns the English -> target language map of the Base App. The file is downloaded on first use.
+ */
 export async function getBaseAppTranslationMap(targetLanguage: string): Promise<Map<string, string[]> | undefined> {
-    const targetFilename = targetLanguage.toLocaleLowerCase().concat(".json");
+    const targetFilename = targetLanguage.toLowerCase().concat('.json');
+    if (translationMaps.has(targetFilename)) {
+        return translationMaps.get(targetFilename);
+    }
+
     let localTransFiles = localBaseAppTranslationFiles();
     if (!localTransFiles.has(targetFilename)) {
-        const downloadResult = await baseAppTranslationFiles.getBlobs([
-            targetFilename,
-        ]);
+        const downloadError = new Error(`Failed to download translation map for ${targetLanguage}.`);
+        if (Date.now() - (failedDownloads.get(targetFilename) || 0) < DOWNLOAD_RETRY_INTERVAL_MS) {
+            throw downloadError;
+        }
+        const downloadResult = await baseAppTranslationFiles.getBlobs([targetFilename]);
         if (downloadResult.failed.length > 0) {
-            throw new Error(
-                `Failed to download translation map for ${targetLanguage}.`
-            );
+            failedDownloads.set(targetFilename, Date.now());
+            throw downloadError;
         }
         localTransFiles = localBaseAppTranslationFiles();
     }
 
     const baseAppJsonPath = localTransFiles.get(targetFilename);
-    let parsedBaseApp = {};
-    if (baseAppJsonPath !== undefined) {
-        let fileErrorMsg = "";
-        const baseAppJsonContent = readFileSync(baseAppJsonPath, "utf8");
-        if (baseAppJsonContent.length === 0) {
-            fileErrorMsg = `No content in file, file was deleted: "${baseAppJsonPath}".`;
-        } else {
-            try {
-                parsedBaseApp = JSON.parse(baseAppJsonContent);
-            } catch (err) {
-                fileErrorMsg = `Could not parse match file for "${targetFilename}". Message: ${(err as Error).message
-                    }. Deleted corrupt file at: "${baseAppJsonPath}".`;
-            }
-        }
-        if (fileErrorMsg !== "") {
-            fs.unlinkSync(baseAppJsonPath);
-            throw new Error(fileErrorMsg);
-        }
+    if (baseAppJsonPath === undefined) {
+        return undefined;
     }
-    return Object.keys(parsedBaseApp).length > 0
-        ? new Map(Object.entries(parsedBaseApp))
-        : undefined;
+
+    let parsedBaseApp: { [source: string]: string[] };
+    try {
+        parsedBaseApp = JSON.parse(fs.readFileSync(baseAppJsonPath, 'utf8'));
+    } catch (error) {
+        // A broken download would fail forever, so the file is removed and downloaded again next time
+        fs.unlinkSync(baseAppJsonPath);
+        throw new Error(`Could not read the translation file for "${targetLanguage}" (${(error as Error).message}). The file was deleted and will be downloaded again.`);
+    }
+
+    const translationMap = new Map(Object.entries(parsedBaseApp));
+    if (translationMap.size === 0) {
+        return undefined;
+    }
+    translationMaps.set(targetFilename, translationMap);
+    return translationMap;
 }
 
-
-// export function matchTranslationsFromTranslationMaps(suggestionsMaps: Map<string, Map<string, string[]>[]>): number {
-//     let numberOfMatchedTranslations = 0;
-//     const maps = suggestionsMaps.get('de-de');
-//     if (maps === undefined) {
-//         return 0;
-//     }
-//     // Reverse order because of priority, latest added has highest priority
-//     for (let index = maps.length - 1; index >= 0; index--) {
-//         const map = maps[index];
-//         numberOfMatchedTranslations += matchTranslationsFromTranslationMap(map);
-//     }
-//     return numberOfMatchedTranslations;
-// }
-
-export function matchTranslationsFromTranslationMap(matchMap: Map<string, string[]>, searchString: string | undefined, maxNo: number, reverse: boolean): string[] | undefined {
-    let allTranslations: string[];
-    let translations: string[] = [];
-    let index = 0;
-    if (reverse) {
-        matchMap.forEach((value, key) => {
-            if (value.includes(searchString)) {
-                if (index <= maxNo) {
-                    if (!key.includes("Property") && !key.includes("Table") && !key.includes("Field")) {
-                        index++;
-                        translations.push(key);
-                    }
-                }
-            }
-        });
+/**
+ * Finds translations in an English -> target language map.
+ * @param reverse true to search the English texts for a target language text
+ * @param maxNo Maximum number of returned translations
+ */
+export function matchTranslationsFromTranslationMap(matchMap: Map<string, string[]>, searchString: string | undefined, maxNo: number, reverse: boolean): string[] {
+    if (!searchString) {
+        return [];
     }
-    else {
-        if (matchMap.has(searchString)) {
-            allTranslations = matchMap.get(searchString);
-            if (maxNo > allTranslations.length) {
-                maxNo = allTranslations.length;
-            }
-            for (index = 0; index < maxNo; index++) {
-                translations[index] = allTranslations[index];
-            }
+    if (!reverse) {
+        return (matchMap.get(searchString) || []).slice(0, maxNo);
+    }
+
+    const translations: string[] = [];
+    for (const [source, targets] of matchMap) {
+        if (translations.length >= maxNo) {
+            break;
+        }
+        // Sources like "Property ..." or "Table ..." are technical texts, not captions
+        if (targets.includes(searchString) && !source.includes('Property') && !source.includes('Table') && !source.includes('Field')) {
+            translations.push(source);
         }
     }
     return translations;
 }
-
-
-
-

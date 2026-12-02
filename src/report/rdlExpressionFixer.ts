@@ -1,4 +1,20 @@
 import * as vscode from 'vscode';
+import { replaceDocumentContent } from './reportFontFixer';
+
+export interface ExpressionIssue {
+    line: number;
+    column: number;
+    pattern: string;
+    description: string;
+    match: string;
+}
+
+interface ExpressionPattern {
+    name: string;
+    pattern: RegExp;
+    replacement: string;
+    description: string;
+}
 
 /**
  * Fixes irregular RDL expressions commonly found in Business Central reports
@@ -10,7 +26,7 @@ export class RdlExpressionFixer {
      * Pattern definitions for irregular expressions and their corrections
      * Each pattern includes the regex to find the error and the correct replacement
      */
-    private static readonly IRREGULAR_PATTERNS = [
+    private static readonly IRREGULAR_PATTERNS: ExpressionPattern[] = [
         {
             name: 'Code.GetData without parameters',
             pattern: /Code\.GetData(?!\()/g,
@@ -170,7 +186,7 @@ export class RdlExpressionFixer {
         {
             name: 'Empty expression value',
             pattern: /<Value>=<\/Value>/g,
-            replacement: '<Value>=""""</Value>',
+            replacement: '<Value>=""</Value>',
             description: 'Expression cannot be empty, use empty string ""'
         },
         {
@@ -308,177 +324,60 @@ export class RdlExpressionFixer {
     ];
 
     /**
-     * Find all irregular expressions in the document
+     * Find all irregular expressions in RDL content
      */
-    public static findIrregularExpressions(document: vscode.TextDocument): {
-        line: number;
-        column: number;
-        pattern: string;
-        description: string;
-        match: string;
-    }[] {
-        const irregularExpressions: {
-            line: number;
-            column: number;
-            pattern: string;
-            description: string;
-            match: string;
-        }[] = [];
+    public static findIrregularExpressions(rdlContent: string): ExpressionIssue[] {
+        const issues: ExpressionIssue[] = [];
+        const lines = rdlContent.split('\n').map(line => line.replace(/\r$/, ''));
 
-        const text = document.getText();
-        const lines = text.split('\n');
-
-        this.IRREGULAR_PATTERNS.forEach(pattern => {
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
-                let match;
-                const regex = new RegExp(pattern.pattern.source, pattern.pattern.flags);
-
-                while ((match = regex.exec(line)) !== null) {
-                    irregularExpressions.push({
-                        line: i,
+        for (const pattern of this.IRREGULAR_PATTERNS) {
+            lines.forEach((line, lineNo) => {
+                let match: RegExpExecArray | null;
+                pattern.pattern.lastIndex = 0;
+                while ((match = pattern.pattern.exec(line)) !== null) {
+                    issues.push({
+                        line: lineNo,
                         column: match.index,
                         pattern: pattern.name,
                         description: pattern.description,
                         match: match[0]
                     });
                 }
-            }
-        });
-
-        return irregularExpressions;
-    }
-
-    /**
-     * Replace all irregular expressions with correct ones
-     */
-    public static async replaceIrregularExpressions(document: vscode.TextDocument): Promise<number> {
-        const edit = new vscode.WorkspaceEdit();
-        let totalReplacements = 0;
-
-        this.IRREGULAR_PATTERNS.forEach(pattern => {
-            const text = document.getText();
-            const regex = new RegExp(pattern.pattern.source, pattern.pattern.flags);
-            let match;
-            const replacements: { range: vscode.Range; newText: string }[] = [];
-
-            while ((match = regex.exec(text)) !== null) {
-                const startPos = document.positionAt(match.index);
-                const endPos = document.positionAt(match.index + match[0].length);
-                const range = new vscode.Range(startPos, endPos);
-
-                replacements.push({
-                    range: range,
-                    newText: pattern.replacement
-                });
-                totalReplacements++;
-            }
-
-            // Apply replacements in reverse order to maintain positions
-            replacements.reverse().forEach(replacement => {
-                edit.replace(document.uri, replacement.range, replacement.newText);
             });
-        });
+        }
 
-        await vscode.workspace.applyEdit(edit);
-        return totalReplacements;
+        return issues;
     }
 
     /**
-     * Main entry point: Find and replace irregular expressions
+     * Replace all irregular expressions with their corrections.
+     * The patterns are applied line by line and one after another, so no correction can overlap another one.
      */
-    public static async findAndReplaceExpressions(document: vscode.TextDocument): Promise<void> {
-        const irregularExpressions = this.findIrregularExpressions(document);
+    public static fixExpressions(rdlContent: string): { content: string; replaced: number } {
+        let replaced = 0;
 
-        if (irregularExpressions.length === 0) {
-            vscode.window.showInformationMessage('✓ No irregular RDL expressions found.');
-            return;
-        }
-
-        const uniquePatterns = Array.from(new Set(irregularExpressions.map(e => e.pattern)));
-        const message = `Found ${irregularExpressions.length} irregular expression(s) of ${uniquePatterns.length} type(s)`;
-
-        const selection = await vscode.window.showWarningMessage(
-            message,
-            'Replace All',
-            'Show Details',
-            'Cancel'
-        );
-
-        if (selection === 'Replace All') {
-            const count = await this.replaceIrregularExpressions(document);
-            vscode.window.showInformationMessage(`✓ Replaced ${count} irregular expression(s).`);
-        } else if (selection === 'Show Details') {
-            this.showDetailsOutputChannel(irregularExpressions);
-        }
-    }
-
-    /**
-     * Show detailed information in output channel with clickable links and improved formatting
-     */
-    private static showDetailsOutputChannel(irregularExpressions: {
-        line: number;
-        column: number;
-        pattern: string;
-        description: string;
-        match: string;
-    }[]): void {
-        const outputChannel = vscode.window.createOutputChannel('RDL Expression Checker');
-        const editor = vscode.window.activeTextEditor;
-
-        if (!editor) {
-            return;
-        }
-
-        const fileName = editor.document.fileName;
-
-        outputChannel.clear();
-
-        // Header
-        outputChannel.appendLine('╔═══════════════════════════════════════════════════════════════════════════════╗');
-        outputChannel.appendLine('║                      RDL IRREGULAR EXPRESSIONS REPORT                         ║');
-        outputChannel.appendLine('╚═══════════════════════════════════════════════════════════════════════════════╝');
-        outputChannel.appendLine('');
-
-        // Group by pattern type
-        const groupedByPattern = new Map<string, typeof irregularExpressions>();
-        irregularExpressions.forEach(expr => {
-            if (!groupedByPattern.has(expr.pattern)) {
-                groupedByPattern.set(expr.pattern, []);
+        const lines = rdlContent.split('\n').map(line => {
+            const lineEnd = line.endsWith('\r') ? '\r' : '';
+            let text = lineEnd ? line.slice(0, -1) : line;
+            for (const pattern of this.IRREGULAR_PATTERNS) {
+                const matches = text.match(pattern.pattern);
+                if (matches) {
+                    replaced += matches.length;
+                    text = text.replace(pattern.pattern, pattern.replacement);
+                }
             }
-            groupedByPattern.get(expr.pattern)!.push(expr);
+            return text + lineEnd;
         });
 
-        let patternIndex = 1;
-        groupedByPattern.forEach((expressions, patternName) => {
-            // Pattern header with count
-            outputChannel.appendLine(`┌─ [${patternIndex}/${groupedByPattern.size}] ${patternName} (${expressions.length} occurrence${expressions.length > 1 ? 's' : ''})`);
-            outputChannel.appendLine('│');
+        return { content: lines.join('\n'), replaced };
+    }
 
-            // Description with icon
-            outputChannel.appendLine(`│  📝 ${expressions[0].description}`);
-            outputChannel.appendLine('│');
-
-            // Occurrences with clickable links
-            outputChannel.appendLine('│  📍 Locations:');
-            expressions.forEach((expr, index) => {
-                const prefix = index === expressions.length - 1 ? '└─' : '├─';
-                outputChannel.appendLine(`│     ${prefix} ${fileName}(${expr.line + 1},${expr.column + 1})`);
-                outputChannel.appendLine(`│        Found: "${expr.match}"`);
-            });
-
-            outputChannel.appendLine('│');
-            outputChannel.appendLine('');
-            patternIndex++;
-        });
-
-        // Summary footer
-        outputChannel.appendLine('─'.repeat(85));
-        outputChannel.appendLine(`📊 SUMMARY: Found ${irregularExpressions.length} irregular expression(s) across ${groupedByPattern.size} pattern type(s)`);
-        outputChannel.appendLine('─'.repeat(85));
-        outputChannel.appendLine('');
-        outputChannel.appendLine('💡 TIP: Click on any file location above to jump directly to that line');
-
-        outputChannel.show();
+    /**
+     * Applies the expression fixes to a layout document and saves it.
+     */
+    public static async applyExpressionFixes(document: vscode.TextDocument): Promise<number> {
+        const result = this.fixExpressions(document.getText());
+        await replaceDocumentContent(document, result.content);
+        return result.replaced;
     }
 }

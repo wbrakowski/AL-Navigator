@@ -1,189 +1,115 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { CustomConsole } from '../additional/console';
+import { log } from '../additional/console';
 
 export function getActiveWorkspacePath(): string {
     const activeTextEditor = vscode.window.activeTextEditor;
-    if (!activeTextEditor) {
-        return getFirstOpenedFolderPath();
+    const activeWorkspaceFolder = activeTextEditor ? vscode.workspace.getWorkspaceFolder(activeTextEditor.document.uri) : undefined;
+    if (activeWorkspaceFolder) {
+        return activeWorkspaceFolder.uri.fsPath;
     }
 
-    const documentUri = activeTextEditor.document.uri;
-    if (!documentUri) {
-        return getFirstOpenedFolderPath();
-    }
-
-    const activeWorkspaceFolder = vscode.workspace.getWorkspaceFolder(documentUri);
-    if (!activeWorkspaceFolder) {
-        return getFirstOpenedFolderPath();
-    }
-
-    return activeWorkspaceFolder.uri.fsPath;
-}
-
-
-
-function getFirstOpenedFolderPath(): string {
     const folders = vscode.workspace.workspaceFolders;
-    if (folders && folders.length > 0) {
-        return folders[0].uri.fsPath; // Return the path of the first folder in the workspaceFolders list
-    } else {
-        return '';
-    }
-}
-
-export function stripReportFolder(reportFolder): string {
-    let newFolder = '.';
-    newFolder += reportFolder.replace(getActiveWorkspacePath(), '');
-    newFolder += '\\';
-    return newFolder;
-}
-
-export function findReportFolder(workspacePath: string): string | undefined {
-    const alFolders = ['src', 'app'];
-
-    for (const folder of alFolders) {
-        const reportFolder = path.join(workspacePath, folder, 'report');
-        const reportsFolder = path.join(workspacePath, folder, 'reports');
-        if (fs.existsSync(reportFolder)) {
-            return reportFolder;
-        }
-        else {
-            if (fs.existsSync(reportsFolder)) {
-                return reportsFolder;
-            }
-        }
-    }
-    return undefined;
+    return folders && folders.length > 0 ? folders[0].uri.fsPath : '';
 }
 
 /**
- * Finds the reportextension folder in the workspace for report extensions
- * @param workspacePath Path to the workspace folder
- * @returns Path to reportextension folder or undefined if not found
+ * Returns a folder the way AL layout properties reference it, e.g. "./src/report/".
  */
-export function findReportExtensionFolder(workspacePath: string): string | undefined {
-    const alFolders = ['src', 'app'];
+export function toWorkspaceRelativeFolder(workspacePath: string, folder: string): string {
+    const relativePath = path.relative(workspacePath, folder).replace(/\\/g, '/');
+    return relativePath ? `./${relativePath}/` : './';
+}
 
-    for (const folder of alFolders) {
-        const reportExtFolder = path.join(workspacePath, folder, 'reportextension');
-        const reportExtensionsFolder = path.join(workspacePath, folder, 'reportextensions');
-        if (fs.existsSync(reportExtFolder)) {
-            return reportExtFolder;
-        }
-        else {
-            if (fs.existsSync(reportExtensionsFolder)) {
-                return reportExtensionsFolder;
+function findFirstExistingFolder(workspacePath: string, folderNames: string[]): string | undefined {
+    for (const parent of ['src', 'app']) {
+        for (const folderName of folderNames) {
+            const folder = path.join(workspacePath, parent, folderName);
+            if (fs.existsSync(folder)) {
+                return folder;
             }
         }
     }
     return undefined;
+}
+
+export function findReportFolder(workspacePath: string): string | undefined {
+    return findFirstExistingFolder(workspacePath, ['report', 'reports']);
+}
+
+export function findReportExtensionFolder(workspacePath: string): string | undefined {
+    return findFirstExistingFolder(workspacePath, ['reportextension', 'reportextensions']);
+}
+
+// Hidden folders (.git, .alpackages, ...) and node_modules are skipped, the depth is limited for performance
+function findFoldersWithFiles(workspacePath: string, isMatch: (filePath: string, fileName: string) => boolean): string[] {
+    const folders: Set<string> = new Set();
+
+    const searchFolder = (dir: string, depth: number) => {
+        if (depth > 5) {
+            return;
+        }
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch (error) {
+            return;
+        }
+
+        for (const entry of entries) {
+            if (entry.name.startsWith('.') || entry.name === 'node_modules') {
+                continue;
+            }
+            const fullPath = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                searchFolder(fullPath, depth + 1);
+            } else if (entry.isFile() && !folders.has(dir) && isMatch(fullPath, entry.name)) {
+                folders.add(dir);
+            }
+        }
+    };
+
+    searchFolder(workspacePath, 0);
+    return Array.from(folders).sort();
 }
 
 /**
  * Finds all folders containing .rdl or .rdlc files in the workspace
- * @param workspacePath Path to the workspace folder
- * @returns Array of folder paths containing report layout files
  */
 export function findFoldersWithReportLayouts(workspacePath: string): string[] {
-    const folders: Set<string> = new Set();
-
-    const searchFolders = (dir: string, depth: number = 0) => {
-        // Limit search depth to avoid performance issues
-        if (depth > 5) return;
-
-        try {
-            const entries = fs.readdirSync(dir, { withFileTypes: true });
-
-            for (const entry of entries) {
-                const fullPath = path.join(dir, entry.name);
-
-                // Skip node_modules, .git, .alpackages, etc.
-                if (entry.name.startsWith('.') || entry.name === 'node_modules') {
-                    continue;
-                }
-
-                if (entry.isDirectory()) {
-                    searchFolders(fullPath, depth + 1);
-                } else if (entry.isFile() && (entry.name.endsWith('.rdl') || entry.name.endsWith('.rdlc'))) {
-                    folders.add(dir);
-                }
-            }
-        } catch (error) {
-            // Skip folders we can't read
-        }
-    };
-
-    searchFolders(workspacePath);
-    return Array.from(folders).sort();
+    return findFoldersWithFiles(workspacePath, (_, fileName) => /\.rdlc?$/i.test(fileName));
 }
 
 /**
- * Finds all folders containing .al report files in the workspace
- * @param workspacePath Path to the workspace folder
- * @returns Array of folder paths containing AL report files
+ * Finds all folders containing .al files with a report or report extension in the workspace
  */
 export function findFoldersWithReportAlFiles(workspacePath: string): string[] {
-    const folders: Set<string> = new Set();
-
-    const searchFolders = (dir: string, depth: number = 0) => {
-        // Limit search depth to avoid performance issues
-        if (depth > 5) return;
-
-        try {
-            const entries = fs.readdirSync(dir, { withFileTypes: true });
-
-            for (const entry of entries) {
-                const fullPath = path.join(dir, entry.name);
-
-                // Skip node_modules, .git, .alpackages, etc.
-                if (entry.name.startsWith('.') || entry.name === 'node_modules') {
-                    continue;
-                }
-
-                if (entry.isDirectory()) {
-                    searchFolders(fullPath, depth + 1);
-                } else if (entry.isFile() && entry.name.endsWith('.al')) {
-                    // Check if this AL file contains a report or report extension
-                    try {
-                        const content = fs.readFileSync(fullPath, 'utf-8');
-                        if (/^\s*report\s+\d+/mi.test(content) || /^\s*reportextension\s+\d+/mi.test(content)) {
-                            folders.add(dir);
-                        }
-                    } catch {
-                        // Skip files we can't read
-                    }
-                }
-            }
-        } catch (error) {
-            // Skip folders we can't read
+    return findFoldersWithFiles(workspacePath, (filePath, fileName) => {
+        if (!fileName.toLowerCase().endsWith('.al')) {
+            return false;
         }
-    };
-
-    searchFolders(workspacePath);
-    return Array.from(folders).sort();
+        try {
+            return /^\s*(report|reportextension)\s+\d+/mi.test(fs.readFileSync(filePath, 'utf-8'));
+        } catch (error) {
+            return false;
+        }
+    });
 }
 
 /**
- * Prompts user to select a folder if multiple are found
- * @param folders Array of folder paths
- * @param fileType Type of files ('layout' or 'AL')
+ * Prompts the user to select a folder if multiple are found
  * @returns Selected folder path or undefined if cancelled
  */
 export async function promptForFolderSelection(folders: string[], fileType: 'layout' | 'AL'): Promise<string | undefined> {
-    if (folders.length === 0) {
-        return undefined;
-    }
-
-    if (folders.length === 1) {
+    if (folders.length <= 1) {
         return folders[0];
     }
 
     const workspacePath = getActiveWorkspacePath();
     const items = folders.map(folder => ({
         label: path.basename(folder),
-        description: folder.replace(workspacePath, '').substring(1), // Remove leading slash
+        description: path.relative(workspacePath, folder),
         detail: folder,
         folder: folder
     }));
@@ -192,51 +118,33 @@ export async function promptForFolderSelection(folders: string[], fileType: 'lay
         placeHolder: `Multiple folders with ${fileType} files found. Select the target folder:`
     });
 
-    return selected?.folder;
+    return selected ? selected.folder : undefined;
 }
 
+let lastLoggedPackagesFolder: string | undefined;
+
+/**
+ * Returns the folder with the .app symbol files of a workspace.
+ * Paths from the AL setting al.packageCachePath are checked first, then the default .alpackages folder.
+ */
 export function getAlPackagesFolder(workspacePath: string): string | undefined {
-    // Helper function for logging (only if CustomConsole is initialized)
-    const log = (message: string) => {
-        if (CustomConsole.customConsole) {
-            CustomConsole.customConsole.appendLine(message);
-        }
-    };
+    // Older AL versions store a single path, newer ones a list of paths
+    const configured = vscode.workspace.getConfiguration('al', vscode.Uri.file(workspacePath)).get<string | string[]>('packageCachePath');
+    const configuredPaths = Array.isArray(configured) ? configured : configured ? [configured] : [];
 
-    log(`[AL Navigator] getAlPackagesFolder called with workspace: ${workspacePath}`);
+    const candidates = [
+        ...configuredPaths.map(configuredPath => path.resolve(workspacePath, configuredPath)),
+        path.join(workspacePath, '.alpackages')
+    ];
+    const folder = candidates.find(candidate => fs.existsSync(candidate));
 
-    // First check the workspace settings for custom package cache paths
-    const config = vscode.workspace.getConfiguration('al');
-    const packageCachePaths = config.get<string[]>('packageCachePath');
-
-    log(`[AL Navigator] al.packageCachePath config: ${packageCachePaths ? JSON.stringify(packageCachePaths) : 'not set'}`);
-
-    if (packageCachePaths && packageCachePaths.length > 0) {
-        // Try each configured path
-        for (const configPath of packageCachePaths) {
-            // Resolve the path relative to workspace
-            const resolvedPath = path.resolve(workspacePath, configPath);
-            log(`[AL Navigator] Checking configured path: ${configPath} -> resolved to: ${resolvedPath}`);
-            log(`[AL Navigator] Path exists: ${fs.existsSync(resolvedPath)}`);
-
-            if (fs.existsSync(resolvedPath)) {
-                log(`[AL Navigator] ✓ Using custom package cache path: ${resolvedPath}`);
-                return resolvedPath;
-            }
-        }
-        log(`[AL Navigator] ⚠ None of the configured paths exist`);
+    // This function is called often, so the result is only logged when it changes
+    const logKey = `${workspacePath}|${folder}`;
+    if (logKey !== lastLoggedPackagesFolder) {
+        lastLoggedPackagesFolder = logKey;
+        log(folder
+            ? `Using package cache folder: ${folder}`
+            : `No package cache folder found. Checked: ${candidates.join(', ')}. Please check the 'al.packageCachePath' setting.`);
     }
-
-    // Fall back to default .alpackages in workspace root if no custom path works
-    const defaultPath = path.join(workspacePath, '.alpackages');
-    log(`[AL Navigator] Checking default path: ${defaultPath}`);
-    log(`[AL Navigator] Default path exists: ${fs.existsSync(defaultPath)}`);
-
-    if (fs.existsSync(defaultPath)) {
-        log(`[AL Navigator] ✓ Using default .alpackages path: ${defaultPath}`);
-        return defaultPath;
-    }
-
-    log(`[AL Navigator] ✗ No .alpackages folder found`);
-    return undefined;
+    return folder;
 }

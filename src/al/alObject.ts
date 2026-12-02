@@ -1,5 +1,3 @@
-import * as vscode from 'vscode';
-
 export class ALObject {
     public objectType: string = "";
     public objectID: string = "";

@@ -107,10 +107,11 @@ export class BlobContainer implements BlobContainerInterface {
       );
       let downloadFailed = false;
       await blob.get(writeStream).catch((err) => {
-        switch (err.response.status) {
+        // Network errors have no HTTP response
+        switch (err && err.response ? err.response.status : undefined) {
           case 403:
             throw new Error(
-              "Blob storage authentication failed. Please report this as an issue on GitHub (https://github.com/jwikman/nab-al-tools)."
+              "Blob storage authentication failed. Please report this as an issue on GitHub (https://github.com/wbrakowski/AL-Navigator/issues)."
             );
           case 404:
             // A warning will suffice this should be handled upstream with downloadResult.failed.

@@ -1,4 +1,3 @@
-import { StringFunctions } from "../additional/stringFunctions";
 import { ALVariable } from "./alVariable";
 import { ALDataTypes } from "./alDataTypes";
 

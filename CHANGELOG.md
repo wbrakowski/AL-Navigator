@@ -1,8 +1,67 @@
 # Change Log
 
-All notable changes to the "AL Navigator" extension are documented here.
+All notable changes to the "AL Navigator" extension are documented here, newest version first.
 
-## Release Notes
+### **[1.0.0]**
+
+A cleanup release: features that are no longer needed are gone, everything that stays was reviewed, corrected and covered by automated tests.
+
+**Removed**
+- **Breaking Change:** Removed the navigation commands and their keyboard shortcuts: Next DataItem (starting from top/bottom), Keys, Next Action, End of local variables, End of global variables. The outline and "Go to Symbol in Editor" (Ctrl+Shift+O) cover this
+- **Breaking Change:** Removed the collection of anonymous usage data. AL Navigator no longer sends any usage data. The setting `alNavigator.enableTelemetry` no longer exists and can be deleted from your settings
+- **Enhancement:** The extension package shrank from about 30 MB to about 0.2 MB: nine runtime dependencies were removed, and the README images are no longer part of the package
+
+**Select startup object**
+- **Fixed:** Six entries of "Popular Objects" opened a different page than their name said (for example "Sales Credit Memo List" opened the sales return orders, "User Setup" opened "Copy Profile"). All 30 entries were checked against the Base Application
+- **Fixed:** When you deselected all configurations of a launch.json in the configuration list, that file was updated anyway
+- **Fixed:** Text like `page 5 of` inside comments or code could be listed as an object, and the caption of a field could be taken for the caption of the page
+- **Fixed:** German word endings and abbreviations were used to build translations for other languages as well
+- **Fixed:** Translations of objects with a hyphen in their name (e.g. "Standard Sales - Order Conf.") were not found by the object name
+- **Fixed:** "Current Object" uses the content of the editor, including unsaved changes
+- **Enhancement:** .app files are read in memory. No temporary .zip files are written into the package cache folder anymore
+- **Enhancement:** The translation language is detected once per session instead of on every selection, and each workspace .al file is read only once
+
+**Create a new report**
+- **Fixed:** The report is taken from the file in which it was found. Before, the file name was guessed from the report name, so reports in files with a different naming were not found
+- **Fixed:** For reports without a rendering section, the layout files are taken from the RDLCLayout, WordLayout and ExcelLayout properties instead of guessed file names
+- **Fixed:** Report extensions referred to the layout in the folder of the AL file with backslashes, also when the layout was copied to another folder
+- **Fixed:** RDLC layouts of the rendering section were referenced as `.rdl` although the copied file is named `.rdlc`
+- **Enhancement:** Report extensions are created as `<Name>.ReportExt.al` (was `<Name>.report.al`) and only the two layouts they refer to (RDLC and Word) are copied
+- **Enhancement:** One summary message instead of one message per file. No temporary folders are created in the workspace anymore
+
+**Analyze and Optimize Report**
+- **Fixed:** Column names that contain the word "Format" (e.g. `FormattedDate`) were compared with a shortened name and reported as unused or missing
+- **Fixed:** For report extensions, columns of the base report that the layout does not use were reported as unused, although they cannot be removed in the extension
+- **Fixed:** "Fix Issues" asked a second time for fonts and expressions and reported success regardless of the answer. The fixes are now applied directly and the files are saved
+- **Fixed:** The correction for an empty expression inserted a quotation mark instead of an empty text
+- **Fixed:** Layout paths are resolved relative to the folder of the app.json, so the layouts are also found when the app is in a subfolder of the workspace
+- **Enhancement:** Text styles without a font are part of the font analysis
+- **Enhancement:** Started from a layout file, the report that refers to this layout is used instead of any AL file that contains the file name
+
+**Rename report dataitem column**
+- **Fixed:** Renaming a column also changed other fields that start with the same name (renaming `No` changed `Fields!NoSeries`) and other elements with that name, such as text boxes
+- **Enhancement:** The column of the cursor line is renamed, wherever the cursor is in that line. Before, the word at the cursor was renamed, which could be the source expression
+
+**Translations**
+- **Fixed:** Hover translations only appeared where "Go to Definition" found a target. They now work on the text alone and also appear on captions and labels and in the source of other apps (`.dal` files). Comments get no hover
+- **Fixed:** Hover translations parsed the complete translation file on every hover. The file is now read once per session
+- **Fixed:** The downloaded translation file was stored inside the extension and lost with every update. It is now kept in the storage folder of the extension
+- **Fixed:** "Target Language -> English" returned one translation more than `alNavigator.maxNoOfShownTranslations` allows
+- **Fixed:** "Show translation and copy to clipboard" wrote to the clipboard even when no translation was found
+- **Enhancement:** `alNavigator.enableHoverProviders` takes effect immediately, without a reload
+- **Enhancement:** "Insert translation from comment into xlf file" supports all languages of the comment translations (was 10). Empty targets written as `<target/>` or with attributes are filled (before, a second target was added or the unit was skipped)
+
+**Variables and parameters**
+- **Fixed:** Objects created or renamed in the workspace during a session were not recognized until VS Code was reloaded
+- **Fixed:** Object names that are not plain identifiers were only quoted when they contained a space, `+`, `/` or `-`. Names with other characters, such as a dot or an ampersand, are quoted as well
+- **Fixed:** With both `alNavigator.ignoreALPrefix` and `alNavigator.ignoreALSuffix` set, only the prefix was removed
+- **Fixed:** Selecting the type TestPage or ControlAddIn manually failed with an error
+- **Fixed:** A variable named like an enum, query, XmlPort or interface showed an empty type list and was not created. These types are detected now
+- **Enhancement:** Abbreviated names (e.g. `Cust`) are recognized for objects of the workspace as well
+
+**Internal**
+- 211 automated tests for variables, startup object, report copy, report analysis, column rename, translations and the extension manifest (before: 2)
+- Removed dependencies: `@vscode/extension-telemetry`, `axios`, `entities`, `fs-extra`, `html`, `open`, `xml2js`, `-`, and `typescript` as runtime dependency. Removed `tslint`
 
 ### **[0.9.10]**
 - **Fixed:** Updated transitive dependencies (`axios`, `undici`, `qs`, `markdown-it`, `fast-uri`, `brace-expansion`, `@azure/msal-node` and others) to resolve all open Dependabot alerts; `npm audit` now reports 0 vulnerabilities
@@ -29,21 +88,8 @@ All notable changes to the "AL Navigator" extension are documented here.
 - **Fixed:** Cache not being utilized during current object detection - the extension now properly checks cache validity before extracting translations, reducing load time from ~5 seconds to <1 second when cache is valid
 - **Enhancement:** Improved cache loading strategy - cache is now loaded early in the command flow, allowing both current object translation lookup and full object list to benefit from cached translations
 
-### **[0.9.3]**
-- **Cost Optimization:** Reduced telemetry sampling to 10% for both commands and errors - significantly reduces Azure Application Insights data volume and costs while still providing valuable usage insights
-- **Breaking Change:** Error tracking now also uses 10% sampling (previously 100%) - multiply reported counts by 10 to estimate actual numbers
-
-### **[0.9.2]**
-- **Enhancement:** Enhanced error tracking with detailed context - error reports now include error name, error location (file and line), and Node.js version for faster debugging and better issue resolution
-- **Enhancement:** Increased telemetry sampling to 100% - all commands are now tracked (previously 10%) to provide comprehensive usage insights and identify feature adoption patterns
-
-### **[0.9.1]**
-- **New Feature:** Anonymous telemetry for usage statistics and error tracking - helps improve the extension by understanding which features are used and identifying bugs faster
-- **Privacy:** Telemetry is completely anonymous and contains no personal information, code, or file paths - only command names, execution times, and error reports
-- **User Control:** Users can opt-out via `alNavigator.enableTelemetry` setting or VS Code's global `telemetry.telemetryLevel` setting
-- **Cost-Efficient:** Smart sampling (10% for successful commands, 100% for errors) minimizes data volume while maintaining insights
-- **Transparent:** Debug logging in AL Navigator output channel shows exactly what data is being sent
-- **Secure:** Instrumentation key is public (following VS Code extension best practices) but protected by daily data cap and rate limiting
+### **[0.9.1] - [0.9.3]**
+- Collection of anonymous usage data (removed again in 1.0.0)
 
 ### **[0.9.0]**
 - **New Feature:** Report translation support in "Create a new report" dialog - when browsing reports to copy, the extension now displays translated report names (e.g., "Standard Sales - Order Conf. / Verkauf - Auftragsbestätigung") using the same translation system as the startup object selection
@@ -73,23 +119,8 @@ All notable changes to the "AL Navigator" extension are documented here.
 - **Enhancement:** Simplified user experience - removed language switcher button from object selection. The extension now shows all available translations automatically from your dependencies
 - **Enhancement:** Improved cache stability - cache key no longer depends on language configuration, making it more stable across different workspace setups
 - **Enhancement:** Significantly improved translation coverage with 10 new intelligent fallback strategies - the extension now automatically translates many more object names that previously appeared only in English
-- **New Fallback Strategy:** Entity suffix removal - API pages like "Sales Invoice Entity" now find translations by removing the "Entity" suffix
-- **New Fallback Strategy:** Part suffix removal - List part pages like "G/L Entries Part" now find translations by removing the "Part" suffix
-- **New Fallback Strategy:** FactBox suffix removal - FactBox pages like "Item Statistics FactBox" now find translations by removing the "FactBox" suffix
-- **New Fallback Strategy:** Lines translation - Subpage lines like "Sales Lines" now translate correctly by appending "zeilen" to the base object translation
-- **New Fallback Strategy:** Setup translation - Setup pages like "Marketing Setup" now translate correctly by appending "einrichtung" to the base object translation
-- **New Fallback Strategy:** Preview suffix handling - Preview pages like "G/L Posting Preview" now find translations by removing the suffix or adding "Vorschau"
-- **New Fallback Strategy:** Card suffix handling - Card pages like "Resource Group Card" now find translations by removing the suffix or adding "Karte"
-- **New Fallback Strategy:** Activities translation - Activity pages like "Office 365 Sales Activities" now translate correctly by appending "Aktivitäten"
-- **New Fallback Strategy:** Wizard translation - Wizard pages like "CRM Connection Setup Wizard" now translate correctly by appending "Assistent"
-- **New Fallback Strategy:** APIV2 prefix removal - API pages like "APIV2 - Sales Quotes" now find translations by removing the technical API prefix
-- **New Feature:** Intelligent glossary system for abbreviations - the extension now provides base translations for common Business Central abbreviations (G/L, IC, Job, etc.) that enable fallback patterns to work more effectively
-- **New Glossary:** G/L (General Ledger) terms - translates "G/L Entry" to "Sachposten", "G/L Account" to "Sachkonto", and related variations
-- **New Glossary:** IC (Intercompany) terms - translates "IC Partner" to "Konz.-Partner", "IC Inbox" to "Konz.-Eingang", and related objects
-- **New Glossary:** Job/Project terms - translates "Job" to "Projekt", "Job Card" to "Projektkarte", "Job Planning Lines" to "Projektplanungszeilen", and related objects
-- **New Glossary:** Common abbreviations - translates "Purch." to "Einkauf", "Whse." to "Lager", "VAT" to "MwSt.", and many more standard Business Central abbreviations
-- **Enhancement:** Glossary enables fallback patterns - by providing base translations (e.g., "G/L Entry" → "Sachposten"), the existing fallback patterns can now successfully translate compound objects
-- **Technical:** Glossary runs before fallback patterns, creating a foundation of base translations that patterns can build upon
+- **New Feature:** Name patterns for objects without a direct translation: the suffixes Entity, Part, FactBox, Preview and Card and the prefix "APIV2 -" are ignored, and the German words for Lines, Setup, Activities and Wizard are appended to the translation of the base name
+- **New Feature:** German glossary for common Business Central abbreviations (G/L, IC, Job, Purch., Whse., VAT and more), used when no translation is found
 - **Impact:** Translation coverage improved from ~73% to ~76% (111 of previously untranslated 1250 objects now covered). The system is future-proof and will automatically improve as Microsoft adds more base translations in future releases.
 
 ### **[0.8.6]**
@@ -147,7 +178,7 @@ All notable changes to the "AL Navigator" extension are documented here.
 
 ### **[0.7.9]**
 - **New Feature:** Analyze and Optimize Report - Unified analyzer that combines font checking, expression validation, and dataset variable analysis
-- **New Feature:** Quick Launch Status Bar - Status bar button (🚀) for quick access to startup object switching
+- **New Feature:** Quick Launch Status Bar - Status bar button for quick access to startup object switching
 - **New Feature:** Recently Used Objects - Track and quickly select from your 10 most recently used startup objects
 - **Enhancement:** Single command "Analyze and Optimize Report" works from both AL report files and RDL/RDLC layout files
 - **Enhancement:** Smart file detection - automatically finds corresponding AL or RDL files depending on where the command is run
@@ -160,7 +191,7 @@ All notable changes to the "AL Navigator" extension are documented here.
 - **Enhancement:** Improved user experience for setting startup object with context-aware menu
 - **Enhancement:** Report Creator - Automatically opens the created AL file after copying a report or creating a report extension
 - **Enhancement:** Better workflow - immediately start editing the new report without manual navigation
-- **Enhancement:** Status bar shows current startup object with type, ID, and name (e.g., "🚀 Page 9305: Sales Order List")
+- **Enhancement:** Status bar shows current startup object with type, ID, and name (e.g., "Page 9305: Sales Order List")
 - **Enhancement:** Object name is now cached in launch.json for better performance
 - **Enhancement:** Recently used objects display time ago (e.g., "5m ago", "2h ago", "3d ago")
 - **Enhancement:** Hover translation feature now supports both single quotes (') and double quotes (") for accurate text selection

@@ -1,10 +1,29 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as xml2js from 'xml2js';
-import { ReportFontFixer } from './reportFontFixer';
+import { ReportFontFixer, replaceDocumentContent } from './reportFontFixer';
 import { RdlExpressionFixer } from './rdlExpressionFixer';
 import { RdlcFileLocator } from '../al/report/rdlcFileLocator';
+import { getBaseReportName, isProcessingOnlyReport, isReportObject } from './reportAlText';
+import { addDatasetColumns, extractDatasetColumnNames, extractUsedFieldNames, findDatasetDifferences, removeDatasetColumns } from './reportDataset';
+import { StringFunctions } from '../additional/stringFunctions';
+
+type AnalysisType = 'all' | 'fonts' | 'expressions' | 'dataset';
+type FixType = 'fonts' | 'expressions' | 'dataset-unused' | 'dataset-missing';
+
+interface AnalysisIssue {
+    message: string;
+    severity: 'error' | 'warning' | 'info';
+}
+
+interface AnalysisResult {
+    type: AnalysisType;
+    title: string;
+    issueCount: number;
+    issues: AnalysisIssue[];
+    unusedFields?: string[];
+    missingFields?: string[];
+}
 
 /**
  * Unified Report Analyzer
@@ -12,10 +31,10 @@ import { RdlcFileLocator } from '../al/report/rdlcFileLocator';
  * Can be called from both AL files and RDL/RDLC files
  */
 export class ReportAnalyzer {
+    private static outputChannel: vscode.OutputChannel | undefined;
 
     /**
      * Main entry point for report analysis
-     * Determines the file type and runs appropriate analysis
      */
     public static async analyzeReport() {
         const editor = vscode.window.activeTextEditor;
@@ -27,185 +46,86 @@ export class ReportAnalyzer {
         const document = editor.document;
         const fileName = document.fileName.toLowerCase();
 
-        // Determine file type
         if (fileName.endsWith('.rdl') || fileName.endsWith('.rdlc')) {
-            // Called from RDL/RDLC file
             await this.analyzeFromRdlFile(document);
         } else if (fileName.endsWith('.al')) {
-            // Called from AL file
             await this.analyzeFromAlFile(document);
         } else {
             vscode.window.showWarningMessage('This command only works with .al, .rdl, or .rdlc files.');
-            return;
         }
     }
 
-    /**
-     * Analyze when called from an RDL/RDLC file
-     */
-    private static async analyzeFromRdlFile(document: vscode.TextDocument) {
-        const rdlFilePath = document.uri.fsPath;
-        const rdlFileName = path.basename(rdlFilePath);
+    private static async analyzeFromRdlFile(rdlDocument: vscode.TextDocument) {
+        const alFilePath = await this.findCorrespondingAlFile(rdlDocument.uri);
+        const alDocument = alFilePath ? await vscode.workspace.openTextDocument(alFilePath) : undefined;
 
-        // Try to find the corresponding AL file
-        const alFilePath = await this.findCorrespondingAlFile(rdlFilePath);
-
-        // Show analysis options
-        const analysisType = await this.promptForAnalysisType(true);
-        if (!analysisType) {
-            return; // User cancelled
+        const analysisType = await this.promptForAnalysisType(!!alDocument);
+        if (analysisType) {
+            await this.runAnalysis(analysisType, rdlDocument, alDocument);
         }
-
-        await this.runAnalysis(analysisType, document, rdlFilePath, alFilePath);
     }
 
-    /**
-     * Analyze when called from an AL report file
-     */
-    private static async analyzeFromAlFile(document: vscode.TextDocument) {
-        const alFilePath = document.uri.fsPath;
-        const alContent = fs.readFileSync(alFilePath, 'utf8');
-
-        // Check if this is a report file
-        if (!this.isReportFile(alContent)) {
+    private static async analyzeFromAlFile(alDocument: vscode.TextDocument) {
+        const alContent = alDocument.getText();
+        if (!isReportObject(alContent)) {
             vscode.window.showWarningMessage('This AL file does not appear to be a report or report extension.');
             return;
         }
 
-        // Check if this is a report extension
-        const baseReportName = this.getBaseReportName(alContent);
-        let baseReportContent: string | undefined;
-
-        if (baseReportName) {
-            // This is a report extension - try to find the base report
-            // First try workspace search, then use "Go to Definition" for dependencies
-            let baseReportPath = await this.findBaseReportFile(baseReportName);
-            let baseReportUri: vscode.Uri | undefined;
-
-            if (baseReportPath) {
-                baseReportUri = vscode.Uri.file(baseReportPath);
-            } else {
-                // Try "Go to Definition" for dependencies
-                const baseReportInfo = await this.findBaseReportUsingDefinition(alFilePath, baseReportName);
-                if (baseReportInfo) {
-                    baseReportUri = baseReportInfo.uri;
-                }
-            }
-
-            if (baseReportUri) {
-                try {
-                    const baseReportDoc = await vscode.workspace.openTextDocument(baseReportUri);
-                    baseReportContent = baseReportDoc.getText();
-                } catch (error) {
-                    console.log(`Could not read base report "${baseReportName}": ${error.message}`);
-                }
-            }
-        }
-
-        // For processing-only check:
-        // 1. If it's a report extension WITH its own layout, it's NOT processing-only
-        // 2. If it's a report extension WITHOUT layout, check the base report
-        // 3. If it's a regular report, check itself
-        const extensionHasLayout = !this.isProcessingOnlyReport(alContent);
-
-        if (baseReportName) {
-            // This is a report extension
-            if (!extensionHasLayout) {
-                // Extension has no layout, check base report
-                const baseIsProcessingOnly = baseReportContent ? this.isProcessingOnlyReport(baseReportContent) : false;
-
-                if (baseIsProcessingOnly) {
-                    vscode.window.showInformationMessage(
-                        `This report extension extends "${baseReportName}" which is a processing-only report. The analyze report functionality is not available for processing-only reports and their extensions.`
-                    );
-                    return;
-                }
-            }
-            // If extension has layout, continue with analysis
-        } else {
-            // Regular report - check if it's processing-only
-            if (this.isProcessingOnlyReport(alContent)) {
+        // A report extension without own layout uses the layout of its base report
+        const baseReportName = getBaseReportName(alContent);
+        if (isProcessingOnlyReport(alContent)) {
+            if (!baseReportName) {
                 vscode.window.showInformationMessage(
                     'This is a processing-only report. The analyze report functionality is not available for processing-only reports.'
                 );
                 return;
             }
+            const baseReportContent = await this.readBaseReport(alDocument, baseReportName);
+            if (baseReportContent && isProcessingOnlyReport(baseReportContent)) {
+                vscode.window.showInformationMessage(
+                    `This report extension extends "${baseReportName}" which is a processing-only report. The analyze report functionality is not available for processing-only reports and their extensions.`
+                );
+                return;
+            }
         }
 
-        // Find all RDL/RDLC files referenced in the AL file
-        let rdlcFilePaths: string[] = [];
-        try {
-            rdlcFilePaths = RdlcFileLocator.parseALFileForRDLCLayouts(alContent, alFilePath);
-        } catch (error) {
-            vscode.window.showErrorMessage(`Error parsing AL file for layouts: ${error.message}`);
-            return;
-        }
-
-        if (rdlcFilePaths.length === 0) {
+        const layoutPaths = RdlcFileLocator.parseALFileForRDLCLayouts(alContent, alDocument.uri.fsPath);
+        if (layoutPaths.length === 0) {
             vscode.window.showErrorMessage('No RDL/RDLC layout files found in the AL report file. Make sure the report has RDLCLayout or rendering section with LayoutFile properties.');
             return;
         }
 
-        // Filter out non-existent files and show which ones were found
-        const existingLayouts = rdlcFilePaths.filter(p => {
-            const exists = fs.existsSync(p);
-            if (!exists) {
-                console.log(`Layout file not found: ${p}`);
-            }
-            return exists;
-        });
-
+        const existingLayouts = layoutPaths.filter(layoutPath => fs.existsSync(layoutPath));
         if (existingLayouts.length === 0) {
-            const layoutPaths = rdlcFilePaths.map(p => `\n  - ${p}`).join('');
-            vscode.window.showErrorMessage(`Layout file(s) not found. Searched for:${layoutPaths}\n\nMake sure the layout files exist at these locations.`);
+            vscode.window.showErrorMessage(`Layout file(s) not found. Searched for: ${layoutPaths.join(', ')}`);
             return;
         }
 
-        // If multiple layouts, let user choose
-        let selectedRdlPath: string;
+        let selectedLayout = existingLayouts[0];
         if (existingLayouts.length > 1) {
-            const layoutOptions = existingLayouts.map(p => ({
-                label: path.basename(p),
-                description: path.dirname(p),
-                filePath: p
-            }));
-
-            const selected = await vscode.window.showQuickPick(layoutOptions, {
-                placeHolder: 'Multiple layouts found. Select which one to analyze:'
-            });
-
+            const selected = await vscode.window.showQuickPick(
+                existingLayouts.map(layoutPath => ({
+                    label: path.basename(layoutPath),
+                    description: path.dirname(layoutPath),
+                    filePath: layoutPath
+                })),
+                { placeHolder: 'Multiple layouts found. Select which one to analyze:' }
+            );
             if (!selected) {
-                return; // User cancelled
+                return;
             }
-            selectedRdlPath = selected.filePath;
-        } else {
-            selectedRdlPath = existingLayouts[0];
+            selectedLayout = selected.filePath;
         }
 
-        // Open the RDL file to get its document
-        const rdlDocument = await vscode.workspace.openTextDocument(selectedRdlPath);
-
-        // Show analysis options
-        const analysisType = await this.promptForAnalysisType(false);
-        if (!analysisType) {
-            return; // User cancelled
+        const analysisType = await this.promptForAnalysisType(true);
+        if (analysisType) {
+            await this.runAnalysis(analysisType, await vscode.workspace.openTextDocument(selectedLayout), alDocument);
         }
-
-        await this.runAnalysis(analysisType, rdlDocument, selectedRdlPath, alFilePath);
     }
 
-    /**
-     * Prompt user to select which type of analysis to run
-     */
-    private static async promptForAnalysisType(isRdlFile: boolean): Promise<string | undefined> {
-        interface AnalysisOption {
-            label: string;
-            description: string;
-            detail: string;
-            id: string;
-        }
-
-        const options: AnalysisOption[] = [
+    private static async promptForAnalysisType(alFileAvailable: boolean): Promise<AnalysisType | undefined> {
+        const options: Array<vscode.QuickPickItem & { id: AnalysisType }> = [
             {
                 label: '$(eye) Analyze All',
                 description: 'Run all analyses',
@@ -226,8 +146,8 @@ export class ReportAnalyzer {
             }
         ];
 
-        // Only show dataset analysis if we can work with AL file
-        if (!isRdlFile || await this.canFindAlFile()) {
+        // The dataset can only be compared when the AL report of the layout is known
+        if (alFileAvailable) {
             options.push({
                 label: '$(database) Analyze Dataset Variables',
                 description: 'Find unused variables and missing fields',
@@ -236,766 +156,291 @@ export class ReportAnalyzer {
             });
         }
 
-        const selected = await vscode.window.showQuickPick(options, {
-            placeHolder: 'Select analysis type:'
-        });
-
-        return selected?.id;
+        const selected = await vscode.window.showQuickPick(options, { placeHolder: 'Select analysis type:' });
+        return selected ? selected.id : undefined;
     }
 
-    /**
-     * Run the selected analysis
-     */
-    private static async runAnalysis(
-        analysisType: string,
-        rdlDocument: vscode.TextDocument,
-        rdlFilePath: string,
-        alFilePath?: string
-    ) {
+    private static async runAnalysis(analysisType: AnalysisType, rdlDocument: vscode.TextDocument, alDocument?: vscode.TextDocument) {
         const results: AnalysisResult[] = [];
+        const rdlContent = rdlDocument.getText();
 
-        // Run requested analyses
         if (analysisType === 'all' || analysisType === 'fonts') {
-            const fontResult = await this.analyzeFonts(rdlDocument);
-            results.push(fontResult);
+            results.push(this.analyzeFonts(rdlContent));
         }
-
         if (analysisType === 'all' || analysisType === 'expressions') {
-            const expressionResult = await this.analyzeExpressions(rdlDocument);
-            results.push(expressionResult);
+            results.push(this.analyzeExpressions(rdlContent));
         }
-
         if (analysisType === 'all' || analysisType === 'dataset') {
-            if (alFilePath && fs.existsSync(alFilePath)) {
-                const datasetResult = await this.analyzeDataset(rdlDocument, rdlFilePath, alFilePath);
-                results.push(datasetResult);
-            } else {
+            if (alDocument) {
+                results.push(await this.analyzeDataset(rdlContent, alDocument));
+            } else if (analysisType === 'dataset') {
                 vscode.window.showWarningMessage('Cannot analyze dataset: AL file not found.');
             }
         }
 
-        // Show results
-        await this.showResults(results, rdlDocument, rdlFilePath, alFilePath);
+        await this.showResults(results, rdlDocument, alDocument);
     }
 
-    /**
-     * Analyze fonts in the report
-     */
-    private static async analyzeFonts(document: vscode.TextDocument): Promise<AnalysisResult> {
-        const wrongFonts = ReportFontFixer.findWrongFonts(document);
-
-        return {
-            type: 'fonts',
-            title: 'Font Analysis',
-            issueCount: wrongFonts.length,
-            issues: wrongFonts.map(f => ({
-                message: `Line ${f.line + 1}: Font "${f.fontFamily}" should be Segoe UI`,
-                severity: 'warning',
-                data: f
+    private static analyzeFonts(rdlContent: string): AnalysisResult {
+        const issues: AnalysisIssue[] = [
+            ...ReportFontFixer.findWrongFonts(rdlContent).map(font => ({
+                message: `Line ${font.line + 1}: Font "${font.fontFamily}" should be ${ReportFontFixer.TARGET_FONT}`,
+                severity: 'warning' as const
             })),
-            canAutoFix: wrongFonts.length > 0
-        };
+            ...ReportFontFixer.findTextRunsWithoutFont(rdlContent).map(style => ({
+                message: `Line ${style.line + 1}: Style without font family (falls back to Arial)`,
+                severity: 'warning' as const
+            }))
+        ];
+        return { type: 'fonts', title: 'Font Analysis', issueCount: issues.length, issues };
     }
 
-    /**
-     * Analyze expressions in the report
-     */
-    private static async analyzeExpressions(document: vscode.TextDocument): Promise<AnalysisResult> {
-        const irregularExpressions = RdlExpressionFixer.findIrregularExpressions(document);
-
-        return {
-            type: 'expressions',
-            title: 'Expression Analysis',
-            issueCount: irregularExpressions.length,
-            issues: irregularExpressions.map(e => ({
-                message: `Line ${e.line + 1}: ${e.pattern} - ${e.match}`,
-                severity: 'error',
-                data: e
-            })),
-            canAutoFix: irregularExpressions.length > 0
-        };
+    private static analyzeExpressions(rdlContent: string): AnalysisResult {
+        const issues = RdlExpressionFixer.findIrregularExpressions(rdlContent).map(expression => ({
+            message: `Line ${expression.line + 1}: ${expression.pattern} - ${expression.match}`,
+            severity: 'error' as const
+        }));
+        return { type: 'expressions', title: 'Expression Analysis', issueCount: issues.length, issues };
     }
 
-    /**
-     * Analyze dataset variables
-     */
-    private static async analyzeDataset(
-        rdlDocument: vscode.TextDocument,
-        rdlFilePath: string,
-        alFilePath: string
-    ): Promise<AnalysisResult> {
-        try {
-            const rdlContent = fs.readFileSync(rdlFilePath, 'utf8');
-            const alContent = fs.readFileSync(alFilePath, 'utf8');
+    private static async analyzeDataset(rdlContent: string, alDocument: vscode.TextDocument): Promise<AnalysisResult> {
+        const result: AnalysisResult = { type: 'dataset', title: 'Dataset Analysis', issueCount: 0, issues: [] };
+        const alContent = alDocument.getText();
+        const ownColumns = extractDatasetColumnNames(alContent);
+        let allColumns = ownColumns;
 
-            const parser = new xml2js.Parser({ explicitArray: false });
-            const rdlObject = await parser.parseStringPromise(rdlContent);
-
-            // Extract used fields from RDL
-            const usedFields = this.extractUsedFieldsFromRdl(rdlObject);
-
-            // Extract defined fields from AL
-            // If this is a report extension, also include fields from the base report
-            let definedFields = this.extractDefinedFieldsFromAl(alContent);
-
-            const baseReportName = this.getBaseReportName(alContent);
-
-            if (baseReportName) {
-                // This is a report extension - also get fields from base report
-                // First try workspace search, then use "Go to Definition" for dependencies
-                let baseReportPath = await this.findBaseReportFile(baseReportName);
-                let baseReportUri: vscode.Uri | undefined;
-
-                if (baseReportPath) {
-                    baseReportUri = vscode.Uri.file(baseReportPath);
-                } else {
-                    const baseReportInfo = await this.findBaseReportUsingDefinition(alFilePath, baseReportName);
-                    if (baseReportInfo) {
-                        baseReportUri = baseReportInfo.uri;
-                        baseReportPath = baseReportInfo.displayPath;
-                    }
-                }
-
-                if (!baseReportUri) {
-                    // Cannot analyze report extension without base report
-                    throw new Error(`Cannot analyze report extension: Base report "${baseReportName}" not found. The dataset analysis requires access to the base report to provide accurate results.`);
-                }
-
-                // Read the base report content
-                // Use VS Code's document API to handle both .al and .dal files
-                let baseReportContent: string;
-                try {
-                    const baseReportDoc = await vscode.workspace.openTextDocument(baseReportUri);
-                    baseReportContent = baseReportDoc.getText();
-                } catch (error) {
-                    throw new Error(`Cannot read base report "${baseReportName}" at ${baseReportPath}. Error: ${error.message}`);
-                }
-
-                if (baseReportContent) {
-                    const baseFields = this.extractDefinedFieldsFromAl(baseReportContent);
-
-                    // Merge fields from base report and extension (remove duplicates)
-                    const allFields = new Set([...definedFields, ...baseFields]);
-                    definedFields = Array.from(allFields);
-                }
+        // The layout of a report extension can also use the columns of the base report
+        const baseReportName = getBaseReportName(alContent);
+        if (baseReportName) {
+            const baseReportContent = await this.readBaseReport(alDocument, baseReportName);
+            if (!baseReportContent) {
+                result.issues.push({
+                    message: `Cannot analyze report extension: Base report "${baseReportName}" not found. The dataset analysis requires access to the base report to provide accurate results.`,
+                    severity: 'error'
+                });
+                return result;
             }
-
-            // Find unused fields (defined in AL but not used in RDL)
-            const unusedFields: string[] = [];
-            definedFields.forEach(field => {
-                if (!usedFields.has(field.toLowerCase())) {
-                    unusedFields.push(field);
-                }
-            });
-
-            // Find missing fields (used in RDL but not defined in AL)
-            const missingFields: string[] = [];
-            usedFields.forEach(field => {
-                const fieldLower = field.toLowerCase();
-                const isDefined = definedFields.some(df => df.toLowerCase() === fieldLower);
-                if (!isDefined) {
-                    missingFields.push(field);
-                }
-            });
-
-            const issues: AnalysisIssue[] = [];
-
-            unusedFields.forEach(field => {
-                issues.push({
-                    message: `Unused in layout: column "${field}"`,
-                    severity: 'info',
-                    data: { field, type: 'unused' }
-                });
-            });
-
-            missingFields.forEach(field => {
-                issues.push({
-                    message: `Missing in AL dataset: Fields!${field}`,
-                    severity: 'error',
-                    data: { field, type: 'missing' }
-                });
-            });
-
-            issues.push({
-                message: `Total fields defined in AL: ${definedFields.length}`,
-                severity: 'info',
-                data: { type: 'summary' }
-            });
-
-            issues.push({
-                message: `Total fields used in layout: ${usedFields.size}`,
-                severity: 'info',
-                data: { type: 'summary' }
-            });
-
-            return {
-                type: 'dataset',
-                title: 'Dataset Analysis',
-                issueCount: unusedFields.length + missingFields.length,
-                issues: issues,
-                canAutoFix: unusedFields.length > 0 || missingFields.length > 0,
-                metadata: {
-                    unusedFields,
-                    missingFields,
-                    totalDefined: definedFields.length,
-                    totalUsed: usedFields.size
-                }
-            };
-
-        } catch (error) {
-            return {
-                type: 'dataset',
-                title: 'Dataset Analysis',
-                issueCount: 0,
-                issues: [{
-                    message: `Error analyzing dataset: ${error.message}`,
-                    severity: 'error',
-                    data: {}
-                }],
-                canAutoFix: false
-            };
+            allColumns = [...ownColumns, ...extractDatasetColumnNames(baseReportContent)];
         }
+
+        const usedFields = extractUsedFieldNames(rdlContent);
+        result.unusedFields = findDatasetDifferences(ownColumns, usedFields).unused;
+        result.missingFields = findDatasetDifferences(allColumns, usedFields).missing;
+        result.issueCount = result.unusedFields.length + result.missingFields.length;
+        result.issues = [
+            ...result.unusedFields.map(field => ({ message: `Unused in layout: column "${field}"`, severity: 'info' as const })),
+            ...result.missingFields.map(field => ({ message: `Missing in AL dataset: Fields!${field}`, severity: 'error' as const })),
+            { message: `Total fields defined in AL: ${allColumns.length}`, severity: 'info' },
+            { message: `Total fields used in layout: ${usedFields.length}`, severity: 'info' }
+        ];
+        return result;
     }
 
-    /**
-     * Extract fields used in RDL file
-     */
-    private static extractUsedFieldsFromRdl(rdlObject: any): Set<string> {
-        const usedFields = new Set<string>();
+    private static async showResults(results: AnalysisResult[], rdlDocument: vscode.TextDocument, alDocument?: vscode.TextDocument) {
+        const totalIssues = results.reduce((sum, result) => sum + result.issueCount, 0);
+        const hasErrors = results.some(result => result.issueCount === 0 && result.issues.some(issue => issue.severity === 'error'));
+        if (totalIssues === 0 && !hasErrors) {
+            vscode.window.showInformationMessage('Report analysis complete: no issues found.');
+            return;
+        }
 
-        function traverseObject(obj: any) {
-            if (typeof obj === 'object') {
-                for (const key in obj) {
-                    const value = obj[key];
-                    if (typeof value === 'string') {
-                        const matches = value.match(/Fields!([a-zA-Z0-9_]+)(?:\.Value|Format)?/g);
-                        if (matches) {
-                            matches.forEach((match) => {
-                                const fieldName = match.replace(/Fields!|\.Value|Format/g, '').trim().toLowerCase();
-                                usedFields.add(fieldName);
-                            });
-                        }
-                    } else if (typeof value === 'object') {
-                        traverseObject(value);
-                    }
-                }
+        if (!this.outputChannel) {
+            this.outputChannel = vscode.window.createOutputChannel('Report Analysis');
+        }
+        const output = this.outputChannel;
+        output.clear();
+        output.appendLine('═══════════════════════════════════════════════════════');
+        output.appendLine('  REPORT ANALYSIS RESULTS');
+        output.appendLine('═══════════════════════════════════════════════════════');
+        output.appendLine('');
+        output.appendLine(`Report File: ${path.basename(rdlDocument.fileName)}`);
+        if (alDocument) {
+            output.appendLine(`AL File: ${path.basename(alDocument.fileName)}`);
+        }
+
+        for (const result of results) {
+            output.appendLine('');
+            output.appendLine(`━━━ ${result.title} ━━━`);
+            output.appendLine(`Issues found: ${result.issueCount}`);
+            output.appendLine('');
+            if (result.issues.length === 0) {
+                output.appendLine('No issues found');
+            }
+            for (const issue of result.issues) {
+                const label = issue.severity === 'error' ? '[Error]' : issue.severity === 'warning' ? '[Warning]' : '[Info]';
+                output.appendLine(`${label} ${issue.message}`);
             }
         }
+        output.appendLine('');
+        output.appendLine('═══════════════════════════════════════════════════════');
+        output.show();
 
-        if (rdlObject.Report) {
-            traverseObject(rdlObject.Report);
-        }
-
-        return usedFields;
-    }
-
-    /**
-     * Extract fields defined in AL file
-     */
-    private static extractDefinedFieldsFromAl(alContent: string): string[] {
-        const definedFields: string[] = [];
-        const columnRegex = /column\(([^;]+);/g;
-        let match;
-
-        while ((match = columnRegex.exec(alContent)) !== null) {
-            const columnName = match[1].trim();
-            definedFields.push(columnName);
-        }
-
-        return definedFields;
-    }
-
-    /**
-     * Show analysis results to the user
-     */
-    private static async showResults(
-        results: AnalysisResult[],
-        rdlDocument: vscode.TextDocument,
-        rdlFilePath: string,
-        alFilePath?: string
-    ) {
-        // Calculate totals
-        const totalIssues = results.reduce((sum, r) => sum + r.issueCount, 0);
-
+        const summary = `Found ${totalIssues} issue(s). View details in 'Report Analysis' output panel.`;
         if (totalIssues === 0) {
-            vscode.window.showInformationMessage('✅ Report analysis complete: No issues found!');
-            return;
-        }
-
-        // Build results message
-        let message = `📊 Report Analysis Results\n\n`;
-        results.forEach(result => {
-            message += `${result.title}: ${result.issueCount} issue(s)\n`;
-        });
-
-        // Create output channel for detailed results
-        const outputChannel = vscode.window.createOutputChannel('Report Analysis');
-        outputChannel.clear();
-        outputChannel.appendLine('═══════════════════════════════════════════════════════');
-        outputChannel.appendLine('  REPORT ANALYSIS RESULTS');
-        outputChannel.appendLine('═══════════════════════════════════════════════════════');
-        outputChannel.appendLine('');
-        outputChannel.appendLine(`Report File: ${path.basename(rdlFilePath)}`);
-        if (alFilePath) {
-            outputChannel.appendLine(`AL File: ${path.basename(alFilePath)}`);
-        }
-        outputChannel.appendLine('');
-
-        results.forEach(result => {
-            outputChannel.appendLine(`\n━━━ ${result.title} ━━━`);
-            outputChannel.appendLine(`Issues found: ${result.issueCount}`);
-            outputChannel.appendLine('');
-
-            if (result.issues.length > 0) {
-                result.issues.forEach(issue => {
-                    const icon = issue.severity === 'error' ? '❌' : issue.severity === 'warning' ? '⚠️' : 'ℹ️';
-                    outputChannel.appendLine(`${icon} ${issue.message}`);
-                });
-            } else {
-                outputChannel.appendLine('✅ No issues found');
-            }
-
-            // Add metadata if available
-            if (result.metadata) {
-                outputChannel.appendLine('');
-                if (result.metadata.unusedFields && result.metadata.unusedFields.length > 0) {
-                    outputChannel.appendLine(`\nUnused Fields (${result.metadata.unusedFields.length}):`);
-                    result.metadata.unusedFields.forEach(f => outputChannel.appendLine(`  - ${f}`));
-                }
-                if (result.metadata.missingFields && result.metadata.missingFields.length > 0) {
-                    outputChannel.appendLine(`\nMissing Fields (${result.metadata.missingFields.length}):`);
-                    result.metadata.missingFields.forEach(f => outputChannel.appendLine(`  - Fields!${f}`));
-                }
-            }
-        });
-
-        outputChannel.appendLine('\n═══════════════════════════════════════════════════════');
-        outputChannel.show();
-
-        // Ask if user wants to fix issues
-        const canAutoFix = results.some(r => r.canAutoFix);
-        if (canAutoFix) {
-            const action = await vscode.window.showInformationMessage(
-                `Found ${totalIssues} issue(s). View details in 'Report Analysis' output panel.`,
-                'Fix Issues',
-                'Close'
-            );
-
-            if (action === 'Fix Issues') {
-                await this.fixIssues(results, rdlDocument, rdlFilePath, alFilePath);
-            }
-        } else {
-            vscode.window.showInformationMessage(
-                `Found ${totalIssues} issue(s). View details in 'Report Analysis' output panel.`
-            );
+            vscode.window.showWarningMessage(`Report analysis could not be completed. View details in 'Report Analysis' output panel.`);
+        } else if ((await vscode.window.showInformationMessage(summary, 'Fix Issues', 'Close')) === 'Fix Issues') {
+            await this.fixIssues(results, rdlDocument, alDocument);
         }
     }
 
-    /**
-     * Fix issues found during analysis
-     */
-    private static async fixIssues(
-        results: AnalysisResult[],
-        rdlDocument: vscode.TextDocument,
-        rdlFilePath: string,
-        alFilePath?: string
-    ) {
-        const fixOptions: vscode.QuickPickItem[] = [];
+    private static async fixIssues(results: AnalysisResult[], rdlDocument: vscode.TextDocument, alDocument?: vscode.TextDocument) {
+        const fixOptions: Array<vscode.QuickPickItem & { fix: FixType }> = [];
+        const unusedFields: string[] = [];
+        const missingFields: string[] = [];
 
-        results.forEach(result => {
-            if (result.canAutoFix && result.issueCount > 0) {
-                let label = '';
-                let description = '';
-
-                switch (result.type) {
-                    case 'fonts':
-                        label = '$(symbol-color) Fix Font Issues';
-                        description = `Replace ${result.issueCount} font(s) with Segoe UI`;
-                        break;
-                    case 'expressions':
-                        label = '$(symbol-keyword) Fix Expression Issues';
-                        description = `Fix ${result.issueCount} irregular expression(s)`;
-                        break;
-                    case 'dataset':
-                        const unusedCount = result.metadata?.unusedFields?.length || 0;
-                        const missingCount = result.metadata?.missingFields?.length || 0;
-
-                        if (unusedCount > 0) {
-                            fixOptions.push({
-                                label: '$(trash) Remove Unused Dataset Variables',
-                                description: `Remove ${unusedCount} unused field(s) from AL`,
-                                detail: 'dataset-unused'
-                            });
-                        }
-
-                        if (missingCount > 0) {
-                            fixOptions.push({
-                                label: '$(add) Add Missing Fields to AL Dataset',
-                                description: `Add ${missingCount} missing field(s) to AL report`,
-                                detail: 'dataset-missing'
-                            });
-                        }
-                        return; // Skip default push below
+        for (const result of results.filter(r => r.issueCount > 0)) {
+            if (result.type === 'fonts') {
+                fixOptions.push({
+                    label: '$(symbol-color) Fix Font Issues',
+                    description: `Set ${ReportFontFixer.TARGET_FONT} in ${result.issueCount} place(s)`,
+                    fix: 'fonts'
+                });
+            } else if (result.type === 'expressions') {
+                fixOptions.push({
+                    label: '$(symbol-keyword) Fix Expression Issues',
+                    description: `Fix ${result.issueCount} irregular expression(s)`,
+                    fix: 'expressions'
+                });
+            } else if (result.type === 'dataset' && alDocument) {
+                unusedFields.push(...(result.unusedFields || []));
+                missingFields.push(...(result.missingFields || []));
+                if (unusedFields.length > 0) {
+                    fixOptions.push({
+                        label: '$(trash) Remove Unused Dataset Variables',
+                        description: `Remove ${unusedFields.length} unused field(s) from AL`,
+                        fix: 'dataset-unused'
+                    });
                 }
-
-                if (result.type !== 'dataset') {
-                    fixOptions.push({ label, description, detail: result.type });
+                if (missingFields.length > 0) {
+                    fixOptions.push({
+                        label: '$(add) Add Missing Fields to AL Dataset',
+                        description: `Add ${missingFields.length} missing field(s) to AL report`,
+                        fix: 'dataset-missing'
+                    });
                 }
             }
-        });
-
-        if (fixOptions.length === 0) {
-            vscode.window.showInformationMessage('No auto-fixable issues found.');
-            return;
         }
 
         const selected = await vscode.window.showQuickPick(fixOptions, {
             placeHolder: 'Select which issues to fix:',
             canPickMany: true
         });
-
         if (!selected || selected.length === 0) {
             return;
         }
 
-        // Apply fixes
-        for (const option of selected) {
-            const fixType = option.detail;
-
-            switch (fixType) {
-                case 'fonts':
-                    await ReportFontFixer.findAndReplaceFonts(rdlDocument);
-                    vscode.window.showInformationMessage('✅ Fonts replaced successfully');
-                    break;
-
-                case 'expressions':
-                    await RdlExpressionFixer.findAndReplaceExpressions(rdlDocument);
-                    vscode.window.showInformationMessage('✅ Expressions fixed successfully');
-                    break;
-
-                case 'dataset-unused':
-                    if (alFilePath) {
-                        await this.removeUnusedVariables(rdlFilePath, alFilePath);
+        const done: string[] = [];
+        try {
+            for (const option of selected) {
+                switch (option.fix) {
+                    case 'fonts': {
+                        const fonts = await ReportFontFixer.applyFontFixes(rdlDocument);
+                        done.push(`replaced ${fonts.replaced} font(s), added a font to ${fonts.added} style(s)`);
+                        break;
                     }
-                    break;
-
-                case 'dataset-missing':
-                    if (alFilePath) {
-                        const datasetResult = results.find(r => r.type === 'dataset');
-                        if (datasetResult?.metadata?.missingFields) {
-                            await this.addMissingFieldsToDataset(alFilePath, datasetResult.metadata.missingFields);
+                    case 'expressions': {
+                        done.push(`fixed ${await RdlExpressionFixer.applyExpressionFixes(rdlDocument)} expression(s)`);
+                        break;
+                    }
+                    case 'dataset-unused': {
+                        const removal = removeDatasetColumns(alDocument.getText(), unusedFields);
+                        await replaceDocumentContent(alDocument, removal.content);
+                        done.push(`removed ${removal.removed.length} unused column(s) (the layout dataset is updated with the next build)`);
+                        break;
+                    }
+                    case 'dataset-missing': {
+                        const content = addDatasetColumns(alDocument.getText(), missingFields);
+                        if (!content) {
+                            vscode.window.showErrorMessage('Could not find a dataitem in the AL file to add fields to.');
+                            break;
                         }
+                        await replaceDocumentContent(alDocument, content);
+                        await vscode.window.showTextDocument(alDocument);
+                        done.push(`added ${missingFields.length} column(s), please set their source expressions`);
+                        break;
                     }
-                    break;
-            }
-        }
-    }
-
-    /**
-     * Remove unused variables from AL file
-     */
-    private static async removeUnusedVariables(rdlFilePath: string, alFilePath: string) {
-        try {
-            const rdlContent = fs.readFileSync(rdlFilePath, 'utf8');
-            const alContent = fs.readFileSync(alFilePath, 'utf8');
-
-            const parser = new xml2js.Parser({ explicitArray: false });
-            const rdlObject = await parser.parseStringPromise(rdlContent);
-
-            const usedFields = this.extractUsedFieldsFromRdl(rdlObject);
-            const removedVariables: string[] = [];
-
-            const updatedALContent = alContent.replace(
-                /column\(([\s\S]*?);[\s\S]*?\)\s*{[\s\S]*?}/g,
-                (match, variable) => {
-                    const normalizedVariable = String(variable).trim().toLowerCase();
-                    if (!usedFields.has(normalizedVariable)) {
-                        removedVariables.push(variable);
-                        return ''; // Remove the column
-                    }
-                    return match; // Keep the column
                 }
-            );
-
-            if (updatedALContent !== alContent) {
-                fs.writeFileSync(alFilePath, updatedALContent);
-
-                let message = `✅ Removed ${removedVariables.length} unused variable(s) from AL file`;
-                if (removedVariables.length > 0) {
-                    message += ':\n' + removedVariables.map(v => `  - ${v}`).join('\n');
-                    message += '\n\nThe layout file will be updated after rebuilding.';
-                }
-                vscode.window.showInformationMessage(message);
-            } else {
-                vscode.window.showInformationMessage('No unused variables to remove.');
             }
         } catch (error) {
-            vscode.window.showErrorMessage(`Error removing unused variables: ${error.message}`);
+            vscode.window.showErrorMessage(`Error fixing report issues: ${error.message}`);
+        }
+
+        if (done.length > 0) {
+            vscode.window.showInformationMessage(`Report fixes applied: ${done.join('; ')}.`);
         }
     }
 
     /**
-     * Add missing fields to AL dataset
+     * Reads the base report of a report extension: from the workspace, otherwise via "Go to Definition" from the symbols
      */
-    private static async addMissingFieldsToDataset(alFilePath: string, missingFields: string[]) {
+    private static async readBaseReport(extensionDocument: vscode.TextDocument, baseReportName: string): Promise<string | undefined> {
         try {
-            const alContent = fs.readFileSync(alFilePath, 'utf8');
-
-            // Find the last column definition in the last dataitem
-            // We'll add the missing columns at the end of the last dataitem
-            const dataitemRegex = /dataitem\s*\([^)]+\)\s*{[\s\S]*?}/gi;
-            let lastDataitemMatch: RegExpExecArray | null = null;
-            let match: RegExpExecArray | null;
-
-            // Find the last dataitem
-            while ((match = dataitemRegex.exec(alContent)) !== null) {
-                lastDataitemMatch = match;
-            }
-
-            if (!lastDataitemMatch) {
-                vscode.window.showErrorMessage('Could not find a dataitem in the AL file to add fields to.');
-                return;
-            }
-
-            const dataitemContent = lastDataitemMatch[0];
-            const dataitemStartIndex = lastDataitemMatch.index;
-
-            // Find the last closing brace of a column within this dataitem
-            const columnRegex = /column\s*\([^)]+\)\s*{[^}]*}/g;
-            let lastColumnMatch: RegExpExecArray | null = null;
-            let columnMatch: RegExpExecArray | null;
-
-            while ((columnMatch = columnRegex.exec(dataitemContent)) !== null) {
-                lastColumnMatch = columnMatch;
-            }
-
-            let insertPosition: number;
-            let indentation: string = '                '; // Default indentation
-
-            if (lastColumnMatch) {
-                // Insert after the last column
-                insertPosition = dataitemStartIndex + lastColumnMatch.index + lastColumnMatch[0].length;
-
-                // Try to detect indentation from the last column
-                const lastColumnLine = dataitemContent.substring(0, lastColumnMatch.index).split('\n').pop() || '';
-                const indentMatch = lastColumnLine.match(/^(\s*)/);
-                if (indentMatch) {
-                    indentation = indentMatch[1];
-                }
-            } else {
-                // No columns found, insert before the closing brace of the dataitem
-                const closingBraceIndex = dataitemContent.lastIndexOf('}');
-                if (closingBraceIndex === -1) {
-                    vscode.window.showErrorMessage('Could not find proper insertion point in the dataitem.');
-                    return;
-                }
-                insertPosition = dataitemStartIndex + closingBraceIndex;
-            }
-
-            // Build the columns to insert
-            const columnsToAdd = missingFields.map(field => {
-                // Create a simple column definition
-                // Note: The user will need to set the correct source field
-                return `\n${indentation}column(${field}; ${field})\n${indentation}{\n${indentation}}\n`;
-            }).join('');
-
-            // Insert the columns
-            const updatedContent = alContent.substring(0, insertPosition) + columnsToAdd + alContent.substring(insertPosition);
-
-            // Write the file
-            fs.writeFileSync(alFilePath, updatedContent);
-
-            vscode.window.showInformationMessage(
-                `✅ Added ${missingFields.length} field(s) to AL dataset:\n${missingFields.map(f => `  - ${f}`).join('\n')}\n\n⚠️ Note: Please review and set the correct source fields for the new columns.`
-            );
-
-            // Open the AL file to show the changes
-            const document = await vscode.workspace.openTextDocument(alFilePath);
-            await vscode.window.showTextDocument(document);
-
+            const baseReportUri = (await this.findReportInWorkspace(baseReportName))
+                || (await this.findBaseReportUsingDefinition(extensionDocument, baseReportName));
+            return baseReportUri ? (await vscode.workspace.openTextDocument(baseReportUri)).getText() : undefined;
         } catch (error) {
-            vscode.window.showErrorMessage(`Error adding missing fields: ${error.message}`);
+            return undefined;
         }
     }
 
-    /**
-     * Helper: Check if AL content is a report or report extension file
-     */
-    private static isReportFile(alContent: string): boolean {
-        return /^\s*(report|reportextension)\s+\d+/mi.test(alContent);
-    }
-
-    /**
-     * Helper: Check if report is processing-only (no visual layout)
-     * Processing-only reports have ProcessingOnly = true or no RenderingSection/RDLCLayout
-     */
-    private static isProcessingOnlyReport(alContent: string): boolean {
-        // Check for explicit ProcessingOnly = true
-        if (/ProcessingOnly\s*=\s*true/mi.test(alContent)) {
-            return true;
+    private static async findReportInWorkspace(reportName: string): Promise<vscode.Uri | undefined> {
+        const declaration = new RegExp(`^\\s*report\\s+\\d+\\s+"?${StringFunctions.escapeRegExp(reportName)}"?\\s*$`, 'mi');
+        for (const file of await vscode.workspace.findFiles('**/*.al', '**/node_modules/**')) {
+            try {
+                if (declaration.test(fs.readFileSync(file.fsPath, 'utf8'))) {
+                    return file;
+                }
+            } catch (error) {
+                // Files that cannot be read are skipped
+            }
         }
-
-        // Check if there's no rendering section and no RDLCLayout
-        const hasRenderingSection = /rendering\s*\{/mi.test(alContent);
-        const hasRDLCLayout = /RDLCLayout\s*=/mi.test(alContent);
-        const hasWordLayout = /WordLayout\s*=/mi.test(alContent);
-        const hasExcelLayout = /ExcelLayout\s*=/mi.test(alContent);
-
-        // If none of these layout properties exist, it's processing-only
-        return !hasRenderingSection && !hasRDLCLayout && !hasWordLayout && !hasExcelLayout;
+        return undefined;
     }
 
-    /**
-     * Helper: Extract base report name from report extension
-     * Parses: reportextension 50100 "MyExt" extends "BaseReport"
-     * Returns: "BaseReport" or undefined if not a report extension
-     */
-    private static getBaseReportName(alContent: string): string | undefined {
-        const match = /reportextension\s+\d+\s+"[^"]*"\s+extends\s+"([^"]*)"/mi.exec(alContent);
-        return match ? match[1] : undefined;
-    }
-
-    /**
-     * Helper: Find base report AL file in workspace by report name
-     */
-    private static async findBaseReportFile(reportName: string): Promise<string | undefined> {
-        const workspaceFolders = vscode.workspace.workspaceFolders;
-        if (!workspaceFolders || workspaceFolders.length === 0) {
+    private static async findBaseReportUsingDefinition(extensionDocument: vscode.TextDocument, baseReportName: string): Promise<vscode.Uri | undefined> {
+        const match = new RegExp(`extends\\s+"?${StringFunctions.escapeRegExp(baseReportName)}`, 'i').exec(extensionDocument.getText());
+        if (!match) {
             return undefined;
         }
 
-        // Search for all AL files in workspace
-        const alFiles = await vscode.workspace.findFiles('**/*.al', '**/node_modules/**');
+        // A position inside the base report name
+        const position = extensionDocument.positionAt(match.index + match[0].length - 1);
+        const definitions = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeDefinitionProvider', extensionDocument.uri, position);
+        return definitions && definitions.length > 0 ? definitions[0].uri : undefined;
+    }
+
+    /**
+     * Finds the AL report whose layout properties point to the given RDL/RDLC file
+     */
+    private static async findCorrespondingAlFile(rdlUri: vscode.Uri): Promise<string | undefined> {
+        const workspaceFolder = vscode.workspace.getWorkspaceFolder(rdlUri);
+        if (!workspaceFolder) {
+            return undefined;
+        }
+
+        const rdlPath = path.normalize(rdlUri.fsPath).toLowerCase();
+        const rdlBaseName = path.basename(rdlPath, path.extname(rdlPath));
+        const alFiles = await vscode.workspace.findFiles(new vscode.RelativePattern(workspaceFolder, '**/*.al'), '**/node_modules/**');
+        let reportWithSameLayoutName: string | undefined;
 
         for (const file of alFiles) {
             try {
                 const content = fs.readFileSync(file.fsPath, 'utf8');
-                // Match: report 50100 "ReportName"
-                const reportMatch = new RegExp(`^\\s*report\\s+\\d+\\s+"${reportName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`, 'mi');
-                if (reportMatch.test(content)) {
+                if (!content.toLowerCase().includes(rdlBaseName) || !isReportObject(content)) {
+                    continue;
+                }
+                const layoutPaths = RdlcFileLocator.parseALFileForRDLCLayouts(content, file.fsPath).map(layoutPath => layoutPath.toLowerCase());
+                if (layoutPaths.includes(rdlPath)) {
                     return file.fsPath;
+                }
+                if (!reportWithSameLayoutName && layoutPaths.some(layoutPath => path.basename(layoutPath, path.extname(layoutPath)) === rdlBaseName)) {
+                    reportWithSameLayoutName = file.fsPath;
                 }
             } catch (error) {
-                // Skip files that can't be read
-                continue;
+                // Files that cannot be read are skipped
             }
         }
-
-        return undefined;
+        // Without an exact match of the path, a report that names a layout file like this one is the best guess
+        return reportWithSameLayoutName;
     }
-
-    /**
-     * Helper: Find base report using VS Code's "Go to Definition" functionality
-     * This works for reports in dependencies/symbol files, not just the workspace
-     * Returns an object with both the Uri (for opening) and a display path
-     */
-    private static async findBaseReportUsingDefinition(alFilePath: string, baseReportName: string): Promise<{ uri: vscode.Uri, displayPath: string } | undefined> {
-        try {
-            // Open the report extension file
-            const document = await vscode.workspace.openTextDocument(alFilePath);
-            const content = document.getText();
-
-            // Find the position of the base report name in the "extends" clause
-            // Pattern: reportextension 60004 "MyExt" extends "BaseReportName"
-            const extendsPattern = new RegExp(`extends\\s+"${baseReportName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`, 'i');
-            const match = extendsPattern.exec(content);
-
-            if (!match) {
-                return undefined;
-            }
-
-            // Find the position of the report name within the extends clause
-            const matchPosition = match.index + match[0].indexOf('"') + 1; // Position after the opening quote
-            const position = document.positionAt(matchPosition);
-
-            // Execute "Go to Definition" command
-            const definitions = await vscode.commands.executeCommand<vscode.Location[]>(
-                'vscode.executeDefinitionProvider',
-                document.uri,
-                position
-            );
-
-            if (definitions && definitions.length > 0) {
-                const definitionUri = definitions[0].uri;
-                // Return both the Uri (for opening documents) and a display path
-                return {
-                    uri: definitionUri,
-                    displayPath: definitionUri.fsPath || definitionUri.toString()
-                };
-            }
-
-            return undefined;
-        } catch (error) {
-            console.error(`Error finding base report using definition: ${error}`);
-            return undefined;
-        }
-    }
-
-    /**
-     * Helper: Try to find corresponding AL file for an RDL file
-     */
-    private static async findCorrespondingAlFile(rdlFilePath: string): Promise<string | undefined> {
-        const rdlBaseName = path.basename(rdlFilePath, path.extname(rdlFilePath));
-        const rdlDir = path.dirname(rdlFilePath);
-
-        // Search in the same directory and parent directories
-        const searchPaths = [
-            rdlDir,
-            path.join(rdlDir, '..'),
-            path.join(rdlDir, '..', '..'),
-        ];
-
-        for (const searchPath of searchPaths) {
-            const files = await vscode.workspace.findFiles(
-                new vscode.RelativePattern(searchPath, '**/*.al')
-            );
-
-            for (const file of files) {
-                const content = fs.readFileSync(file.fsPath, 'utf8');
-                // Check if this AL file references our RDL file
-                if (content.includes(path.basename(rdlFilePath)) ||
-                    content.includes(rdlBaseName)) {
-                    return file.fsPath;
-                }
-            }
-        }
-
-        return undefined;
-    }
-
-    /**
-     * Helper: Check if we can potentially find an AL file
-     */
-    private static async canFindAlFile(): Promise<boolean> {
-        const workspaceFolders = vscode.workspace.workspaceFolders;
-        if (!workspaceFolders || workspaceFolders.length === 0) {
-            return false;
-        }
-
-        const alFiles = await vscode.workspace.findFiles('**/*.al', '**/node_modules/**', 1);
-        return alFiles.length > 0;
-    }
-}
-
-/**
- * Type definitions
- */
-interface AnalysisResult {
-    type: string;
-    title: string;
-    issueCount: number;
-    issues: AnalysisIssue[];
-    canAutoFix: boolean;
-    metadata?: {
-        unusedFields?: string[];
-        missingFields?: string[];
-        totalDefined?: number;
-        totalUsed?: number;
-    };
-}
-
-interface AnalysisIssue {
-    message: string;
-    severity: 'error' | 'warning' | 'info';
-    data: any;
 }
