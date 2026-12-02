@@ -10,6 +10,8 @@ import * as LaunchJsonUpdater from './json/launchjson_updater';
 import * as XlfUpdater from './xlf/xlf_updater';
 import { ALCodeActionsProvider } from './al/codeActions/alCodeActionsProvider';
 import { ReportAnalyzer } from './report/reportAnalyzer';
+import { ReportDiagnostics } from './report/reportDiagnostics';
+import { registerReportTools } from './report/reportTools';
 import { QuickLaunchStatusBar } from './json/quickLaunchStatusBar';
 import { FieldHoverProvider } from './additional/fieldHover';
 import { setTranslationFilesFolder } from './external_resources/BaseAppTranslationFiles';
@@ -31,6 +33,7 @@ export function activate(context: vscode.ExtensionContext) {
         'extension.TranslateAndCopyToClipboard': () => Translator.translateAndCopyToClipboard(false),
         'extension.StartCreateReportDialog': () => ReportCreator.startCreateReportDialog(),
         'extension.analyzeReport': () => ReportAnalyzer.analyzeReport(),
+        'extension.clearReportProblems': async () => ReportDiagnostics.get().clear(),
         'extension.selectStartupObjectId': async () => {
             await LaunchJsonUpdater.selectStartupObjectId();
             await quickLaunchStatusBar.updateStatusBarText();
@@ -54,6 +57,8 @@ export function activate(context: vscode.ExtensionContext) {
     const alFiles = new ALFiles();
     context.subscriptions.push(
         alFiles,
+        ReportDiagnostics.get(),
+        ...registerReportTools(),
         vscode.languages.registerCodeActionsProvider('al', new ALCodeActionsProvider(context, alFiles), {
             providedCodeActionKinds: ALCodeActionsProvider.providedCodeActionKinds,
         }),

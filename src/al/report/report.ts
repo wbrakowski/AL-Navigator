@@ -88,7 +88,7 @@ export class Report {
       return;
     }
 
-    const alFolder = await this.selectAlFolder(workspaceFolder, createExtension);
+    const alFolder = await FolderHelper.promptForFolderSelection(this.findAlFolders(workspaceFolder, createExtension), 'AL');
     if (!alFolder) {
       return;
     }
@@ -99,75 +99,89 @@ export class Report {
     }
 
     try {
-      const objectId = await this.getFirstSuggestedReportId();
-      const appPackage = openAppPackage(report.appFilePath);
-      const reportEntry = appPackage.getEntries().find(entry => entry.entryName === report.entryName);
-      if (!reportEntry) {
+      const result = await this.createReportFiles(report, objectName, createExtension, workspaceFolder, alFolder, layoutFolder);
+      if (!result) {
         vscode.window.showErrorMessage(`Report '${report.name}' not found in ${report.appName}.`);
         return;
       }
-      const reportContent = reportEntry.getData().toString('utf8');
-
-      const targetFileName = StringFunctions.removeSpecialCharsAndSpaces(objectName);
-      let layoutPairs = buildLayoutCopyPairs(extractLayoutFiles(reportContent), targetFileName);
-      if (createExtension) {
-        // The report extension refers to one RDLC and one Word layout, further layouts would be left unused
-        layoutPairs = layoutPairs.filter(pair => pair === layoutPairs.find(p => p.type === pair.type) && pair.type !== 'other');
-      }
-      const layoutFolderInAl = FolderHelper.toWorkspaceRelativeFolder(workspaceFolder, layoutFolder);
-      const createdFiles: string[] = [];
-      const availableLayouts = this.copyLayoutFiles(appPackage, layoutPairs, layoutFolder, createdFiles);
-
-      let alFilePath: string;
-      if (createExtension) {
-        const rdlcLayout = availableLayouts.find(layout => layout.type === 'rdlc');
-        const wordLayout = availableLayouts.find(layout => layout.type === 'word');
-        alFilePath = path.join(alFolder, `${targetFileName}.ReportExt.al`);
-        const content = reportTextBuilder.getReportExtensionFileContent(
-          report.name, objectName, objectId, rdlcLayout ? rdlcLayout.target : '', wordLayout ? wordLayout.target : '', layoutFolderInAl
-        );
-        if (writeFileIfMissing(alFilePath, content)) {
-          createdFiles.unshift(path.basename(alFilePath));
-        }
-      } else {
-        alFilePath = path.join(alFolder, `${targetFileName}.Report.al`);
-        const content = updateLayoutReferences(prepareCopiedReport(reportContent, objectId, objectName, report.name), layoutFolderInAl, layoutPairs);
-        if (writeFileIfMissing(alFilePath, content)) {
-          createdFiles.unshift(path.basename(alFilePath));
-        }
-      }
 
       vscode.window.showInformationMessage(
-        createdFiles.length > 0
-          ? `Created ${createdFiles.join(', ')} from ${report.appName}.`
-          : `Nothing was created: ${path.basename(alFilePath)} and its layouts already exist.`
+        result.createdFiles.length > 0
+          ? `Created ${result.createdFiles.join(', ')} from ${report.appName}.`
+          : `Nothing was created: ${path.basename(result.alFilePath)} and its layouts already exist.`
       );
-      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(alFilePath));
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(result.alFilePath));
     } catch (error) {
       log(`ERROR creating report: ${error.stack || error.message}`);
       vscode.window.showErrorMessage(`Error creating report: ${error.message}`);
     }
   }
 
-  // Report extensions go to a folder for report extensions if there is one, otherwise next to the reports
-  private static async selectAlFolder(workspaceFolder: string, createExtension: boolean): Promise<string | undefined> {
+  /**
+   * Writes the copied report or the report extension and the layouts. Existing files are kept.
+   * @returns undefined if the app package does not contain the report anymore
+   */
+  static async createReportFiles(
+    report: ReportInfo, objectName: string, createExtension: boolean, workspaceFolder: string, alFolder: string, layoutFolder: string
+  ): Promise<{ alFilePath: string; createdFiles: string[]; objectId: number } | undefined> {
+    const objectId = await this.getFirstSuggestedReportId();
+    const appPackage = openAppPackage(report.appFilePath);
+    const reportEntry = appPackage.getEntries().find(entry => entry.entryName === report.entryName);
+    if (!reportEntry) {
+      return undefined;
+    }
+    const reportContent = reportEntry.getData().toString('utf8');
+
+    const targetFileName = StringFunctions.removeSpecialCharsAndSpaces(objectName);
+    let layoutPairs = buildLayoutCopyPairs(extractLayoutFiles(reportContent), targetFileName);
+    if (createExtension) {
+      // The report extension refers to one RDLC and one Word layout, further layouts would be left unused
+      layoutPairs = layoutPairs.filter(pair => pair === layoutPairs.find(p => p.type === pair.type) && pair.type !== 'other');
+    }
+    const layoutFolderInAl = FolderHelper.toWorkspaceRelativeFolder(workspaceFolder, layoutFolder);
+    const createdFiles: string[] = [];
+    const availableLayouts = this.copyLayoutFiles(appPackage, layoutPairs, layoutFolder, createdFiles);
+
+    let alFilePath: string;
+    if (createExtension) {
+      const rdlcLayout = availableLayouts.find(layout => layout.type === 'rdlc');
+      const wordLayout = availableLayouts.find(layout => layout.type === 'word');
+      alFilePath = path.join(alFolder, `${targetFileName}.ReportExt.al`);
+      const content = reportTextBuilder.getReportExtensionFileContent(
+        report.name, objectName, objectId, rdlcLayout ? rdlcLayout.target : '', wordLayout ? wordLayout.target : '', layoutFolderInAl
+      );
+      if (writeFileIfMissing(alFilePath, content)) {
+        createdFiles.unshift(path.basename(alFilePath));
+      }
+    } else {
+      alFilePath = path.join(alFolder, `${targetFileName}.Report.al`);
+      const content = updateLayoutReferences(prepareCopiedReport(reportContent, objectId, objectName, report.name), layoutFolderInAl, layoutPairs);
+      if (writeFileIfMissing(alFilePath, content)) {
+        createdFiles.unshift(path.basename(alFilePath));
+      }
+    }
+    return { alFilePath, createdFiles, objectId };
+  }
+
+  /**
+   * Returns the folders a new report can go to, the preferred one first.
+   * Report extensions go to a folder for report extensions if there is one, otherwise next to the reports.
+   */
+  static findAlFolders(workspaceFolder: string, createExtension: boolean): string[] {
     const foldersWithReports = FolderHelper.findFoldersWithReportAlFiles(workspaceFolder);
 
     if (createExtension) {
       const extensionFolders = foldersWithReports.filter(folder => folder.toLowerCase().includes('reportextension'));
       if (extensionFolders.length > 0) {
-        return FolderHelper.promptForFolderSelection(extensionFolders, 'AL');
+        return extensionFolders;
       }
       const extensionFolder = FolderHelper.findReportExtensionFolder(workspaceFolder);
       if (extensionFolder) {
-        return extensionFolder;
+        return [extensionFolder];
       }
     }
 
-    if (foldersWithReports.length > 0) {
-      return FolderHelper.promptForFolderSelection(foldersWithReports, 'AL');
-    }
-    return FolderHelper.findReportFolder(workspaceFolder) || workspaceFolder;
+    return foldersWithReports.length > 0 ? foldersWithReports : [FolderHelper.findReportFolder(workspaceFolder) || workspaceFolder];
   }
 
   // Returns the layouts that are available in the target folder. Existing files are kept and not overwritten.

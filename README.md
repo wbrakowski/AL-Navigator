@@ -17,6 +17,7 @@ create variables and parameters with a quick fix, switch the startup object of y
 | **Variables**           | [Create local variables, global variables and parameters](#create-variables-and-parameters) with a quick fix.  |
 | **Startup object**      | [Select the startup object](#select-the-startup-object) of your launch.json from the status bar.               |
 | **Reports**             | [Copy reports including their layouts](#copy-reports-including-layout), [analyze and fix layouts](#analyze-and-optimize-reports), [rename columns](#rename-report-columns) in AL and RDLC at once. |
+| **AI agents**           | [Report tools for agents](#report-tools-for-ai-agents) in the VS Code chat: analyze a report, describe its layout, rename columns, fix fonts, copy reports. |
 | **Translations**        | [Microsoft translations on hover and on demand](#microsoft-translations), [translations from comments into XLF files](#insert-translations-into-xlf-files). |
 
 > **Upgrading from 0.9.x?** Version 1.0.0 removed the navigation shortcuts (Next DataItem, Keys, Next Action, End of local/global variables) and the collection of usage data. See the [changelog](CHANGELOG.md) for all changes.
@@ -108,6 +109,8 @@ Open a report, a report extension or an RDL/RDLC layout and run `AL Navigator: A
 
 The results are listed in the output panel **Report Analysis**. With **Fix Issues** you select which fixes to apply. The changed files are saved.
 
+The findings also appear in the **Problems** panel, at the line they belong to: in the layout file and, for unused columns, in the AL file. Unused columns are only listed there when the report has no further layouts, because a Word, Excel or second RDLC layout can use them. An analyzed report stays under observation: when its layout or its AL file changes, by you, by an agent or by git, the analysis runs again and fixed findings disappear. `AL Navigator: Clear Report Problems` removes all of them.
+
 Good to know:
 
 - From an AL file, the layout is found through `RDLCLayout` or the RDLC layouts of the `rendering` section. With several layouts you select one.
@@ -126,6 +129,36 @@ Rename a dataset column in the AL report and in all of its RDLC layouts in one s
 2. Run `AL Navigator: Rename report dataitem column` and enter the new name.
 
 The column is renamed in AL. In the layouts the field definition, its data field, all `Fields!Name` references and the automatically generated `NameFormat` field are renamed.
+
+---
+
+### Report Tools for AI Agents
+
+An RDLC layout is several thousand lines of XML, and the AL compiler does not tell you when a layout uses a column that no longer exists. AL Navigator offers its report functions as tools for the agents in the VS Code chat (for example GitHub Copilot), so that an agent does not have to read and edit layouts line by line:
+
+| Tool                        | Reference               | What the agent gets                                                                                                                                      |
+| --------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Analyze AL Report**       | `#analyzeAlReport`      | Fields the layout uses but the AL dataset does not define, unused columns, irregular expressions and fonts, with line numbers. Changes nothing.          |
+| **Get AL Report Layout**    | `#getAlReportLayout`    | A compact description of a layout: dataset fields, parameters, fonts, tablixes with their groups, textboxes with expression and line. Changes nothing.   |
+| **Rename AL Report Column** | `#renameAlReportColumn` | Renames a column in the AL report and in all of its RDLC layouts, including the `NameFormat` field.                                                      |
+| **Fix AL Report Fonts**     | `#fixAlReportFonts`     | Sets Segoe UI in a layout. Barcode fonts are left alone.                                                                                                 |
+| **Copy AL Report**          | `#copyAlReport`         | Copies a report with all layouts from an app package into the workspace, or creates a report extension for it.                                           |
+
+The agent picks the tools on its own. You can also name one in your prompt with its reference. Some prompts to try:
+
+- *Check the report "Customer Overview" against its layout and fix what you find.*
+- *Rename the column Name to CustomerName in my sales invoice report.*
+- *Where does the layout of this report show the customer address? Add the phone number below it.*
+- *Copy report 1306 as "My Sales Invoice".*
+
+Good to know:
+
+- The tools that change files (rename, fonts, copy) ask for your confirmation first. Existing files are never overwritten by a copy.
+- The description of a layout is a fraction of the file: for "Standard Sales - Invoice" of the Base Application about 25 KB instead of 494 KB. With a search text only the matching textboxes are listed.
+- The findings of an analysis also appear in the **Problems** panel, see [Analyze and Optimize Reports](#analyze-and-optimize-reports).
+- Only RDLC layouts are read and changed, not Word or Excel layouts.
+- The tools run on your machine. Their results go to the language model of your chat, like the content of any file the agent reads.
+- You can switch tools on and off in the tools list of the chat.
 
 ---
 
@@ -168,6 +201,7 @@ Supported comment prefixes: DEU, ENU, FRA, ESP (or ESN), ESM, ITA, NLD, NLB, DAN
 | **AL Navigator: Clear Object Cache**                                                  | Discard the cached object list of the startup object selection.                                  |
 | **AL Navigator: Create a new report**                                                 | Copy a report including its layouts or create a report extension for it.                         |
 | **AL Navigator: Analyze and Optimize Report**                                         | Analyze fonts, expressions and the dataset of a report and fix the issues.                       |
+| **AL Navigator: Clear Report Problems**                                               | Remove the findings of the report analysis from the Problems panel.                              |
 | **AL Navigator: Rename report dataitem column**                                       | Rename a dataset column in the AL report and its RDLC layouts.                                   |
 | **AL Navigator: Show Microsoft Translation (English -> Target Language)**             | Show the Microsoft translation of an English text.                                               |
 | **AL Navigator: Show Microsoft Translation (Target Language -> English)**             | Show the English text of a Microsoft translation.                                                |
@@ -207,6 +241,8 @@ AL Navigator reads .app files from the folder that the AL Language extension use
 
 ## Requirements
 
+Visual Studio Code 1.95 or newer, and these extensions:
+
 | Extension                           |                                                                                                                                                                                                                            |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **AL Language**                     | [![vs marketplace](https://img.shields.io/vscode-marketplace/v/ms-dynamics-smb.al.svg?label=vs%20marketplace)](https://marketplace.visualstudio.com/items?itemName=ms-dynamics-smb.al)                                     |
@@ -217,6 +253,8 @@ AL Navigator reads .app files from the folder that the AL Language extension use
 ## Privacy
 
 AL Navigator does not collect or send any usage data. The only network access is the one-time download of the Microsoft translation file for your target language when you use the translation features.
+
+The [report tools for AI agents](#report-tools-for-ai-agents) run locally and open no connection themselves. What they return (for example column names and expressions of a layout) is handed to the agent that called them, and with it to the language model of your chat.
 
 ---
 

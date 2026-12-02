@@ -6,6 +6,7 @@ AL Navigator is a VS Code extension for Microsoft Dynamics 365 Business Central 
 - quick fixes that create variables and parameters (error AL0118)
 - startup object selection for launch.json, with a status bar button
 - report tools: copy reports including layouts, analyze and fix layouts, rename dataset columns
+- the same report functions as tools for agents in the VS Code chat, and the analysis findings in the Problems panel
 - Microsoft translations (hover and commands) and translations from comments into XLF files
 
 The extension sends no usage data. The only network access is the download of the Microsoft translation files. Do not add tracking or other network access without an explicit request.
@@ -25,7 +26,7 @@ The extension sends no usage data. The only network access is the download of th
 | `src/al/`               | Variable creation: `ALFiles` (known objects, file watchers), `ALFile`, `ALVariable`, `ALVarHelper` (abbreviations, type detection by name), `ALFileCrawler` (var sections of the active editor), `ALVariableOrdering` |
 | `src/al/codeActions/`   | `ALCodeActionsProvider` (quick fixes for AL0118) and `ALAddVarOrParamCodeCommand`                                                            |
 | `src/al/report/`        | Report copy (`report.ts`, `reportLayoutFiles.ts`, `reportTextBuilder.ts`), layout lookup (`rdlcFileLocator.ts`), column rename (`reportColumnRenamer.ts`, `variableSync.ts`) |
-| `src/report/`           | Report analysis: `reportAnalyzer.ts` (dialogs), `reportDataset.ts`, `reportFontFixer.ts`, `rdlExpressionFixer.ts`, `reportAlText.ts`          |
+| `src/report/`           | Report analysis: `reportAnalyzer.ts` (dialogs), `reportFindings.ts` (findings with positions), `reportDataset.ts`, `reportFontFixer.ts`, `rdlExpressionFixer.ts`, `reportAlText.ts`, `reportLayoutSummary.ts` (compact layout description), `reportFiles.ts` (file lookup and analysis without dialogs), `reportDiagnostics.ts` (Problems panel), `reportTools.ts` (agent tools) |
 | `src/json/`             | Startup object: `launchjson_updater.ts` (dialogs, object cache), `launchJsonEditor.ts`, `alObjectScanner.ts`, `objectTranslations.ts`, `recentlyUsedObjects.ts`, `quickLaunchStatusBar.ts` |
 | `src/translation/`      | Microsoft Base App translation lookup                                                                                                        |
 | `src/external_resources/` | Download of the translation files (code taken from NAB AL Tools)                                                                           |
@@ -70,6 +71,15 @@ Use `parseLaunchJson()` and `setStartupObject()` from `src/json/launchJsonEditor
 ### Object name translations
 `objectTranslations.ts` builds keys of the form `<Type>-<Caption or object name>`, e.g. `Page-Customer List`. German specific rules (glossary, word endings) are only applied when the translation language is German.
 
+### Agent tools
+The tools for agents are declared in `package.json` under `contributes.languageModelTools` and implemented in `REPORT_TOOLS` in `src/report/reportTools.ts`. A test fails if the two differ or if the README does not list a tool.
+
+- A tool is a function `<name>ForAgent(input)` that returns a plain object. It shows no dialogs and no messages. Errors are thrown with a message that tells the agent what to pass instead.
+- Tools read files with `readTextFile()` and write them with `writeTextFile()` from `reportFiles.ts`: agents write to disk without the editor, so the file is the source of truth unless an editor has unsaved changes.
+- Results are compact: one-based line numbers, workspace relative paths, repeated findings grouped. The `modelDescription` in package.json says what the tool returns and when to use it.
+- Tools that change files define a `confirmation`. They must not write outside of the workspace folder.
+- `ReportDiagnostics` shows findings in the Problems panel and analyzes a report again when its files change on disk. After changing files, a tool calls `refreshFile()` so that the panel is up to date when the tool returns.
+
 ### Logging
 Use `log()` from `src/additional/console.ts`. It writes to the output channel "AL Navigator" and adds the prefix. Log results and errors, not every step. Do not use `console.log`.
 
@@ -94,8 +104,8 @@ npx vsce package  # create the .vsix
 - Every bug fix and every new function gets a test. Put new logic into a function without `vscode` API so that it can be tested directly.
 - Flows with dialogs are tested in the `*Flow*.test.ts` files and `variableQuickFix.test.ts`. `FakeDialogs` replaces quick picks, input boxes and messages: the test prepares the answers of the user (`pick`, `type`, `press`) and checks the shown dialogs and messages. A dialog without a prepared answer fails the test.
 - Flow tests write their files with `writeWorkspaceFile()` and open them with `openWorkspaceFile()`. Do not open them another way: VS Code keeps closed documents in memory, and only `openWorkspaceFile()` reloads documents that differ from their file.
-- Not covered by tests: the appearance of dialogs, hover and quick fixes inside the editor, and everything that needs the AL Language extension or AZ AL Dev Tools (real diagnostics, object lists, object ID suggestion). Check these with F5 ("Run Extension") in a workspace with AL files.
-- `manifest.test.ts` checks that commands are registered, that README documents every command and setting, and that CHANGELOG has an entry for the version in package.json.
+- Not covered by tests: the appearance of dialogs, hover and quick fixes inside the editor, the agent tools inside the chat (the tests call the tool functions directly, because the extension is not activated without AZ AL Dev Tools), and everything that needs the AL Language extension or AZ AL Dev Tools (real diagnostics, object lists, object ID suggestion). Check these with F5 ("Run Extension") in a workspace with AL files.
+- `manifest.test.ts` checks that commands and agent tools are registered, that README documents every command, tool and setting, and that CHANGELOG has an entry for the version in package.json.
 
 ## Release Process
 
@@ -112,4 +122,4 @@ For every change to the extension:
 - Do not keep commented-out code or unused functions.
 - New runtime dependencies increase the package size for every user. Prefer the Node.js and VS Code APIs. Build tools belong in `devDependencies`.
 - Preserve the line endings and indentation of files that are modified (AL, RDL, XLF, launch.json).
-- Extension activates on AL files (`onLanguage:al`). Minimum VS Code version: 1.83.0.
+- Extension activates on AL files (`onLanguage:al`) and when an agent calls one of its tools. Minimum VS Code version: 1.95.0.

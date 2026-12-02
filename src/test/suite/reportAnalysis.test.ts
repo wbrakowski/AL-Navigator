@@ -204,6 +204,12 @@ suite('Report font analysis', () => {
         assert.deepStrictEqual(ReportFontFixer.findWrongFonts(LAYOUT), [{ line: 25, column: 10, fontFamily: 'Arial' }]);
     });
 
+    test('font names are compared without regard to case', () => {
+        const layout = LAYOUT.replace('<FontFamily>Segoe UI</FontFamily>', '<FontFamily>segoe uI</FontFamily>');
+        assert.deepStrictEqual(ReportFontFixer.findWrongFonts(layout).map(font => font.fontFamily), ['Arial']);
+        assert.ok(ReportFontFixer.fixFonts(layout).content.includes('<FontFamily>segoe uI</FontFamily>'), 'the spelling in the layout is kept');
+    });
+
     test('recognizes barcode fonts', () => {
         for (const font of ['IDAutomationHC39M', 'Code128', 'Free 3 of 9 Barcode', 'QR Code Font', 'DataMatrix']) {
             assert.ok(ReportFontFixer.isBarcodeFont(font), font);

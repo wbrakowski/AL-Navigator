@@ -3,7 +3,7 @@ import { variableSync } from './variableSync';
 import { RdlcFileLocator } from './rdlcFileLocator';
 import { isReportObject } from '../../report/reportAlText';
 
-const VALID_COLUMN_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+export const VALID_COLUMN_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /**
  * Finds the name of the dataset column that is defined in a line, e.g. "CustomerName" in

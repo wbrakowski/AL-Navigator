@@ -27,7 +27,8 @@ export class ReportFontFixer {
     }
 
     private static isWrongFont(fontFamily: string): boolean {
-        return fontFamily !== this.TARGET_FONT && !this.isBarcodeFont(fontFamily);
+        // Font names are not case-sensitive, Base Application layouts contain "segoe ui" and "segoe uI"
+        return fontFamily.toLowerCase() !== this.TARGET_FONT.toLowerCase() && !this.isBarcodeFont(fontFamily);
     }
 
     /**

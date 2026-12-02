@@ -1,8 +1,8 @@
 {
 	"name": "al-navigator",
 	"displayName": "AL Navigator",
-	"description": "Create variables and parameters like a pro. Select the startup object in your launch.json with one click. Copy, analyze and fix reports including their layouts. Look up Microsoft translations on hover.",
-	"version": "1.0.1",
+	"description": "Create variables and parameters like a pro. Select the startup object in your launch.json with one click. Copy, analyze and fix reports including their layouts, by hand or with your AI agent. Look up Microsoft translations on hover.",
+	"version": "1.1.0",
 	"publisher": "wbrakowski",
 	"license": "MIT",
 	"url": "https://github.com/wbrakowski/al-navigator",
@@ -27,7 +27,7 @@
 		"url": "https://github.com/wbrakowski/AL-Navigator/issues"
 	},
 	"engines": {
-		"vscode": "^1.83.0"
+		"vscode": "^1.95.0"
 	},
 	"categories": [
 		"Other"
@@ -70,6 +70,10 @@
 				"title": "AL Navigator: Analyze and Optimize Report"
 			},
 			{
+				"command": "extension.clearReportProblems",
+				"title": "AL Navigator: Clear Report Problems"
+			},
+			{
 				"command": "extension.selectStartupObjectId",
 				"title": "AL Navigator: Select Startup Object ID in launch.json"
 			},
@@ -84,6 +88,156 @@
 			{
 				"command": "extension.renameALNavigator",
 				"title": "AL Navigator: Rename report dataitem column"
+			}
+		],
+		"languageModelTools": [
+			{
+				"name": "alnavigator_analyze_report",
+				"displayName": "Analyze AL Report",
+				"toolReferenceName": "analyzeAlReport",
+				"canBeReferencedInPrompt": true,
+				"icon": "$(checklist)",
+				"userDescription": "Check a Business Central report against its RDLC layout: dataset columns, expressions and fonts.",
+				"modelDescription": "Checks a Business Central AL report against its RDLC layout without changing any file. Returns JSON with: missingColumns (fields the layout uses but the AL dataset does not define; they fail when the report runs and the AL compiler does not report them), unusedColumns (dataset columns the layout never uses), expressions (irregular RDL expressions), fonts (fonts other than Segoe UI, grouped by font) and stylesWithoutFont. Line numbers are one-based. Use this tool after changing the dataset of a report or its layout, and instead of reading a layout file, which is usually several thousand lines of XML. Only RDLC layouts are checked, not Word or Excel layouts. The findings also appear in the Problems panel.",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"filePath": {
+							"type": "string",
+							"description": "Absolute path of the AL file of the report or report extension, or of an RDL/RDLC layout file. From a layout file, the report that refers to it is found automatically."
+						},
+						"layoutPath": {
+							"type": "string",
+							"description": "Only for an AL report with several RDLC layouts: path or file name of the layout to check. Without it the first RDLC layout is checked."
+						}
+					},
+					"required": [
+						"filePath"
+					]
+				}
+			},
+			{
+				"name": "alnavigator_get_report_layout",
+				"displayName": "Get AL Report Layout",
+				"toolReferenceName": "getAlReportLayout",
+				"canBeReferencedInPrompt": true,
+				"icon": "$(list-tree)",
+				"userDescription": "Get a compact description of an RDLC report layout instead of its XML.",
+				"modelDescription": "Returns a compact JSON description of an RDL/RDLC report layout of Business Central without changing any file: the dataset fields, the report parameters, the fonts with their number of uses, the functions of the custom code, the tablixes with their groups, rows and columns, and the textboxes with their name, value or expression, enclosing tablix and one-based line. Use this tool before reading or editing a layout: the layout is usually several thousand lines of XML, and with the line numbers you can read only the part you need. Pass search to list only the textboxes whose name or value contains a text, for example a field name.",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"filePath": {
+							"type": "string",
+							"description": "Absolute path of an RDL/RDLC layout file, or of the AL file of a report or report extension that refers to it."
+						},
+						"layoutPath": {
+							"type": "string",
+							"description": "Only for an AL report with several RDLC layouts: path or file name of the layout to describe. Without it the first RDLC layout is described."
+						},
+						"search": {
+							"type": "string",
+							"description": "Lists only the textboxes whose name or value contains this text, ignoring case. For example the name of a dataset field."
+						}
+					},
+					"required": [
+						"filePath"
+					]
+				}
+			},
+			{
+				"name": "alnavigator_rename_report_column",
+				"displayName": "Rename AL Report Column",
+				"toolReferenceName": "renameAlReportColumn",
+				"canBeReferencedInPrompt": true,
+				"icon": "$(symbol-field)",
+				"userDescription": "Rename a dataset column in a Business Central report and in its RDLC layouts.",
+				"modelDescription": "Renames a dataset column of a Business Central AL report in one step: the column in the AL file and, in all RDLC layouts of the report, the field definition, its data field, every Fields! reference and the automatically generated <name>Format field. The source expression of the column and other fields that start with the same name stay unchanged. Use this tool instead of editing the AL file and the layout XML separately. Word and Excel layouts are not updated.",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"filePath": {
+							"type": "string",
+							"description": "Absolute path of the AL file of the report or report extension that defines the column."
+						},
+						"oldName": {
+							"type": "string",
+							"description": "Current name of the column, the first argument of column(Name; Source)."
+						},
+						"newName": {
+							"type": "string",
+							"description": "New name of the column: letters, digits and underscores, not starting with a digit."
+						}
+					},
+					"required": [
+						"filePath",
+						"oldName",
+						"newName"
+					]
+				}
+			},
+			{
+				"name": "alnavigator_fix_report_fonts",
+				"displayName": "Fix AL Report Fonts",
+				"toolReferenceName": "fixAlReportFonts",
+				"canBeReferencedInPrompt": true,
+				"icon": "$(symbol-color)",
+				"userDescription": "Set Segoe UI in an RDLC report layout, except for barcode fonts.",
+				"modelDescription": "Sets the font Segoe UI in an RDL/RDLC report layout of Business Central: replaces every other font family and adds the font to text styles that define none (they fall back to Arial). Barcode fonts are left unchanged. Returns the number of changed places. Use this tool for the fonts and stylesWithoutFont findings of alnavigator_analyze_report instead of editing the layout XML.",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"filePath": {
+							"type": "string",
+							"description": "Absolute path of an RDL/RDLC layout file, or of the AL file of a report or report extension that refers to it."
+						},
+						"layoutPath": {
+							"type": "string",
+							"description": "Only for an AL report with several RDLC layouts: path or file name of the layout to change. Without it the first RDLC layout is changed."
+						}
+					},
+					"required": [
+						"filePath"
+					]
+				}
+			},
+			{
+				"name": "alnavigator_copy_report",
+				"displayName": "Copy AL Report",
+				"toolReferenceName": "copyAlReport",
+				"canBeReferencedInPrompt": true,
+				"icon": "$(copy)",
+				"userDescription": "Copy a report with its layouts from an app package into the workspace, or create a report extension for it.",
+				"modelDescription": "Copies a Business Central report from the app packages of the package cache (.alpackages) into the workspace, including all of its layouts (RDLC, Word, Excel). The copy gets the new name, a free object ID if one can be suggested, a comment that names the original report, and layout properties that point to the copied files. With createExtension it creates a report extension for the report with copies of its RDLC and Word layout instead. Existing files are never overwritten. Only reports of apps that include their source code can be copied. Returns the created files.",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"report": {
+							"type": "string",
+							"description": "Object ID or exact object name of the report to copy, for example 1306 or Standard Sales - Invoice."
+						},
+						"newName": {
+							"type": "string",
+							"description": "Object name of the new report or report extension. The file names are derived from it."
+						},
+						"createExtension": {
+							"type": "boolean",
+							"description": "true creates a report extension instead of a copy of the report. Default: false."
+						},
+						"targetFolder": {
+							"type": "string",
+							"description": "Folder inside the workspace for the new AL file. Without it the folder that already contains reports (or report extensions) is used."
+						},
+						"layoutFolder": {
+							"type": "string",
+							"description": "Folder inside the workspace for the copied layouts. Without it the folder that already contains layouts is used, otherwise the folder of the AL file."
+						}
+					},
+					"required": [
+						"report",
+						"newName"
+					]
+				}
 			}
 		],
 		"configuration": [
@@ -173,7 +327,7 @@
 		"@types/glob": "^8.1.0",
 		"@types/mocha": "^10.0.0",
 		"@types/node": "^18.0.0",
-		"@types/vscode": "^1.83.0",
+		"@types/vscode": "~1.95.0",
 		"@vscode/test-electron": "^2.5.2",
 		"@vscode/vsce": "^3.9.2",
 		"glob": "^8.1.0",

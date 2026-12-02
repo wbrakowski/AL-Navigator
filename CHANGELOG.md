@@ -2,6 +2,25 @@
 
 All notable changes to the "AL Navigator" extension are documented here, newest version first.
 
+### **[1.1.0]**
+
+The report functions are now available to the AI agents in the VS Code chat, and the findings of the report analysis appear in the Problems panel.
+
+**Report tools for AI agents**
+- **New Feature:** Analyze AL Report (`#analyzeAlReport`): the agent gets the fields that a layout uses but the AL dataset does not define, the unused columns, irregular expressions and fonts, with line numbers. The AL compiler does not report a layout that uses a column that no longer exists, this tool does
+- **New Feature:** Get AL Report Layout (`#getAlReportLayout`): a compact description of an RDLC layout (dataset fields, parameters, fonts, tablixes with their groups, textboxes with expression and line) instead of several thousand lines of XML. For "Standard Sales - Invoice" of the Base Application that is about 25 KB instead of 494 KB
+- **New Feature:** Rename AL Report Column (`#renameAlReportColumn`), Fix AL Report Fonts (`#fixAlReportFonts`) and Copy AL Report (`#copyAlReport`): the agent renames a column in AL and in all RDLC layouts, sets Segoe UI in a layout, or copies a report with its layouts from an app package, each in one step. These three tools ask for your confirmation before they change files
+
+**Analyze and Optimize Report**
+- **New Feature:** The findings appear in the Problems panel, at their line in the layout file and, for unused columns, in the AL file. Unused columns are only listed there when the report has no further layouts that could use them. An analyzed report stays under observation: when its layout or AL file changes, the analysis runs again and fixed findings disappear
+- **New Feature:** New command `AL Navigator: Clear Report Problems` removes the findings from the Problems panel
+- **Enhancement:** The output panel lists unused columns and missing fields with their line
+- **Fixed:** Other spellings of the font, such as `segoe ui` in layouts of the Base Application, were reported as wrong fonts
+- **Enhancement:** For a report extension, the base report is also read from the app packages of the package cache. Before, the dataset could only be compared when the base report was in the workspace or "Go to Definition" found it
+
+**Requirements**
+- AL Navigator now needs Visual Studio Code 1.95 or newer (before: 1.83), because the tools for agents use an interface that older versions do not have. Older versions of Visual Studio Code keep AL Navigator 1.0.1
+
 ### **[1.0.1]**
 
 The dialog flows of all commands are now covered by automated tests. The tests found three errors:
