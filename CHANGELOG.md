@@ -2,6 +2,17 @@
 
 All notable changes to the "AL Navigator" extension are documented here, newest version first.
 
+### **[1.2.0]**
+
+The report functions now work with Word and Excel layouts as well.
+
+- **New Feature:** The dataset analysis compares the AL dataset with all layouts of a report: RDLC, Word and Excel. A field that a Word or Excel layout uses but AL no longer defines is reported, in the Problems panel at the line of the AL file that names the layout
+- **Enhancement:** A column counts as unused only if no layout of the report uses it. Before, a column that only a Word layout used was offered for removal. With an Excel layout no column is reported as unused, because every column appears in the Data sheet of the workbook
+- **New Feature:** `Analyze and Optimize Report` and the tool Analyze AL Report also work for reports that only have Word or Excel layouts
+- **New Feature:** Renaming a report column (command and tool) also updates the Word layouts of the report. Excel layouts are not changed, the analysis shows what is left to change in Excel
+- **New Feature:** The tool Get AL Report Layout describes Word layouts (the fields the document shows, and its repeaters) and Excel layouts (sheets, columns of the Data sheet, pivot tables)
+- **Fixed:** Variants of the font such as `Segoe UI Semibold` were reported as wrong fonts, and the fix turned semibold headings into regular text
+
 ### **[1.1.0]**
 
 The report functions are now available to the AI agents in the VS Code chat, and the findings of the report analysis appear in the Problems panel.

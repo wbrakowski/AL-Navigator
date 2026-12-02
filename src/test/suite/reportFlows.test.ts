@@ -494,7 +494,8 @@ suite('Analyze report: dialog flow', () => {
 
         assert.strictEqual(dialogs.quickPicks[0].placeHolder, 'Multiple layouts found. Select which one to analyze:');
         assert.deepStrictEqual(dialogs.quickPicks[0].labels, ['CustomerOverview.rdlc', 'Second.rdlc']);
-        assert.deepStrictEqual(dialogs.texts('info'), ['Report analysis complete: no issues found.']);
+        // The selected layout has no issues. The dataset is compared with the other layout as well, which uses a field that AL does not define.
+        assert.deepStrictEqual(dialogs.texts('info'), ["Found 1 issue(s). View details in 'Report Analysis' output panel."]);
     });
 
     test('compares the layout of a report extension with the columns of the extension and its base report', async () => {
@@ -530,7 +531,7 @@ suite('Analyze report: dialog flow', () => {
         const cases: Array<{ file: string; content: string; severity: 'info' | 'warning' | 'error'; message: RegExp }> = [
             { file: 'src/Helper.Codeunit.al', content: 'codeunit 50102 Helper\n{\n}', severity: 'warning', message: /^This AL file does not appear to be a report or report extension\.$/ },
             { file: 'src/Batch.Report.al', content: 'report 50103 Batch\n{\n    ProcessingOnly = true;\n}', severity: 'info', message: /^This is a processing-only report\./ },
-            { file: 'src/WordOnly.Report.al', content: "report 50104 WordOnly\n{\n    WordLayout = './src/WordOnly.docx';\n}", severity: 'error', message: /^No RDL\/RDLC layout files found in the AL report file\./ },
+            { file: 'src/WordOnly.Report.al', content: "report 50104 WordOnly\n{\n    WordLayout = './src/WordOnly.docx';\n}", severity: 'error', message: /^Layout file\(s\) not found\. Searched for: .*WordOnly\.docx$/ },
             { file: 'src/Lost.Report.al', content: "report 50105 Lost\n{\n    RDLCLayout = './src/Lost.rdlc';\n}", severity: 'error', message: /^Layout file\(s\) not found\. Searched for: .*Lost\.rdlc$/ },
             { file: 'notes.txt', content: 'notes', severity: 'warning', message: /^This command only works with \.al, \.rdl, or \.rdlc files\.$/ }
         ];
@@ -578,7 +579,7 @@ suite('Rename report column: dialog flow', () => {
         assert.ok(renamedLayout.includes('<DataField>CustomerName</DataField>'));
         assert.ok(renamedLayout.includes('=Fields!CustomerName.Value &amp; Fields!Missing.Value'));
         assert.ok(renamedLayout.includes('<Field Name="No">'), 'other fields stay unchanged');
-        assert.deepStrictEqual(dialogs.texts('info'), ["Renamed 'Name' to 'CustomerName' in the AL file and in 1 RDL(C) file(s)."]);
+        assert.deepStrictEqual(dialogs.texts('info'), ["Renamed 'Name' to 'CustomerName' in the AL file and in 1 layout file(s)."]);
     });
 
     test('renames a column that no layout uses in the report only', async () => {
@@ -589,7 +590,7 @@ suite('Rename report column: dialog flow', () => {
 
         assert.strictEqual(editor.document.lineAt(NAME_COLUMN_LINE + 1).text, '            column(Address; Address) { }');
         assert.strictEqual(readWorkspaceFile(LAYOUT_FILE), LAYOUT);
-        assert.deepStrictEqual(dialogs.texts('info'), ["Renamed 'Unused' to 'Address' in the AL file. No RDL(C) file uses this column."]);
+        assert.deepStrictEqual(dialogs.texts('info'), ["Renamed 'Unused' to 'Address' in the AL file. No layout file uses this column."]);
     });
 
     test('changes nothing for an invalid, unchanged or cancelled name', async () => {

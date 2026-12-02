@@ -1,3 +1,5 @@
+import { ExcelLayout, WordLayout } from './officeLayouts';
+
 const MAX_TEXTBOXES = 300;
 const MAX_VALUE_LENGTH = 300;
 
@@ -226,4 +228,55 @@ export function summarizeLayout(rdlContent: string, search?: string): LayoutSumm
         summary.note = `Only the first ${MAX_TEXTBOXES} of ${matchingTextboxes.length} textboxes are listed. Use the search to narrow them down.`;
     }
     return summary;
+}
+
+/**
+ * Describes a Word layout: the fields of the report data it shows and its repeaters.
+ * @param search Only fields whose path contains this text are listed
+ */
+export function summarizeWordLayout(layout: WordLayout, search?: string) {
+    const fields = new Map<string, { field: string; part: string; uses: number }>();
+    const repeaters = new Set<string>();
+    for (const field of layout.fields) {
+        if (field.repeater) {
+            repeaters.add(field.path);
+            continue;
+        }
+        const key = `${field.path}|${field.part}`;
+        const known = fields.get(key);
+        if (known) {
+            known.uses++;
+        } else {
+            fields.set(key, { field: field.path, part: field.part, uses: 1 });
+        }
+    }
+
+    const searchText = (search || '').trim().toLowerCase();
+    const matchingFields = Array.from(fields.values()).filter(field => !searchText || field.field.toLowerCase().includes(searchText));
+    return {
+        // A repeater repeats its content for every record of a dataitem
+        repeaters: Array.from(repeaters),
+        fieldCount: fields.size,
+        fields: matchingFields.slice(0, MAX_TEXTBOXES),
+        note: matchingFields.length > MAX_TEXTBOXES
+            ? `Only the first ${MAX_TEXTBOXES} of ${matchingFields.length} fields are listed. Use the search to narrow them down.`
+            : undefined
+    };
+}
+
+/**
+ * Describes an Excel layout: its sheets, the columns of the Data sheet and its tables and pivot tables.
+ * @param search Only columns of the Data sheet whose name contains this text are listed
+ */
+export function summarizeExcelLayout(layout: ExcelLayout, search?: string) {
+    const searchText = (search || '').trim().toLowerCase();
+    const dataColumns = layout.dataColumns || [];
+    return {
+        sheets: layout.sheets,
+        dataColumnCount: dataColumns.length,
+        dataColumns: dataColumns.filter(column => !searchText || column.toLowerCase().includes(searchText)),
+        tables: layout.tables.map(table => ({ name: table.name, columns: table.columns.length })),
+        pivotTables: layout.pivotTables,
+        note: layout.dataColumns ? undefined : 'The workbook has no table named Data, which Business Central fills with the dataset.'
+    };
 }

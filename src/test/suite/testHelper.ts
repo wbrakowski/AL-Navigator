@@ -75,6 +75,19 @@ export function createAppFile(filePath: string, entries: { [entryName: string]: 
     return filePath;
 }
 
+/**
+ * Writes a ZIP archive with the given entries, e.g. a Word (.docx) or Excel (.xlsx) layout
+ */
+export function createZipFile(filePath: string, entries: { [entryName: string]: string }): string {
+    const zip = new AdmZip();
+    for (const entryName of Object.keys(entries)) {
+        zip.addFile(entryName, Buffer.from(entries[entryName], 'utf8'));
+    }
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, zip.toBuffer());
+    return filePath;
+}
+
 // ============================================================================
 // Workspace folder of the test instance (created by runTest.ts)
 // ============================================================================

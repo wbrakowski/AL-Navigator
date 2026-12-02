@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import { StringFunctions } from '../../additional/stringFunctions';
+import { renameFieldInWordLayout } from '../../report/officeLayouts';
 
 export module variableSync {
     /**
@@ -30,6 +31,25 @@ export module variableSync {
             if (updatedContent !== rdlContent) {
                 fs.writeFileSync(rdlcFilePath, updatedContent, 'utf8');
                 updatedFiles.push(rdlcFilePath);
+            }
+        }
+        return updatedFiles;
+    }
+
+    /**
+     * Renames a column in the given Word layout files.
+     * @returns The layout files that were changed
+     */
+    export function renameFieldInWordFiles(wordFilePaths: string[], oldName: string, newName: string): string[] {
+        const updatedFiles: string[] = [];
+        for (const wordFilePath of wordFilePaths) {
+            if (!fs.existsSync(wordFilePath)) {
+                continue;
+            }
+            const updatedLayout = renameFieldInWordLayout(fs.readFileSync(wordFilePath), oldName, newName);
+            if (updatedLayout) {
+                fs.writeFileSync(wordFilePath, updatedLayout);
+                updatedFiles.push(wordFilePath);
             }
         }
         return updatedFiles;
