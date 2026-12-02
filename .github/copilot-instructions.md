@@ -26,7 +26,7 @@ The extension sends no usage data. The only network access is the download of th
 | `src/al/`               | Variable creation: `ALFiles` (known objects, file watchers), `ALFile`, `ALVariable`, `ALVarHelper` (abbreviations, type detection by name), `ALFileCrawler` (var sections of the active editor), `ALVariableOrdering` |
 | `src/al/codeActions/`   | `ALCodeActionsProvider` (quick fixes for AL0118) and `ALAddVarOrParamCodeCommand`                                                            |
 | `src/al/report/`        | Report copy (`report.ts`, `reportLayoutFiles.ts`, `reportTextBuilder.ts`), layout lookup (`rdlcFileLocator.ts`), column rename (`reportColumnRenamer.ts`, `variableSync.ts`) |
-| `src/report/`           | Report analysis: `reportAnalyzer.ts` (dialogs), `reportFindings.ts` (findings with positions), `reportDataset.ts`, `reportFontFixer.ts`, `rdlExpressionFixer.ts`, `reportAlText.ts`, `reportLayoutSummary.ts` (compact layout description), `reportFiles.ts` (file lookup and analysis without dialogs), `reportDiagnostics.ts` (Problems panel), `reportTools.ts` (agent tools) |
+| `src/report/`           | Report analysis: `reportAnalyzer.ts` (dialogs), `reportFindings.ts` (findings with positions), `reportDataset.ts`, `reportFontFixer.ts`, `rdlExpressionFixer.ts`, `reportAlText.ts`, `reportLayoutSummary.ts` (compact layout description), `officeLayouts.ts` (reading Word and Excel layouts, renaming in Word), `reportFiles.ts` (file lookup and analysis without dialogs), `reportDiagnostics.ts` (Problems panel), `reportTools.ts` (agent tools) |
 | `src/json/`             | Startup object: `launchjson_updater.ts` (dialogs, object cache), `launchJsonEditor.ts`, `alObjectScanner.ts`, `objectTranslations.ts`, `recentlyUsedObjects.ts`, `quickLaunchStatusBar.ts` |
 | `src/translation/`      | Microsoft Base App translation lookup                                                                                                        |
 | `src/external_resources/` | Download of the translation files (code taken from NAB AL Tools)                                                                           |
@@ -67,6 +67,8 @@ Use `parseLaunchJson()` and `setStartupObject()` from `src/json/launchJsonEditor
 - App packages store RDLC layouts as `.rdl` or `.rdlc`. Treat both extensions as the same file.
 - Never change barcode fonts (`ReportFontFixer.BARCODE_FONT_PATTERNS`).
 - Business Central adds a `<name>Format` field to the layout dataset for decimal columns. Dataset comparison and column rename have to take it into account.
+- `resolveReportLayouts()` in `reportFiles.ts` returns all layouts of a report with their files and types (RDLC, Word, Excel). The dataset is always compared with all of them: a column is unused only if no layout uses it.
+- Word (.docx) and Excel (.xlsx) layouts are ZIP archives of XML files, read in memory in `officeLayouts.ts`. A Word layout refers to a column through the `w:xpath` of its content controls, an Excel layout through the columns of its table `Data`. Word layouts are changed by the column rename, Excel layouts are never changed: column names are also part of the queries stored in the workbook.
 
 ### Object name translations
 `objectTranslations.ts` builds keys of the form `<Type>-<Caption or object name>`, e.g. `Page-Customer List`. German specific rules (glossary, word endings) are only applied when the translation language is German.

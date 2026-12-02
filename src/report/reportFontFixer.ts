@@ -27,8 +27,8 @@ export class ReportFontFixer {
     }
 
     private static isWrongFont(fontFamily: string): boolean {
-        // Font names are not case-sensitive, Base Application layouts contain "segoe ui" and "segoe uI"
-        return fontFamily.toLowerCase() !== this.TARGET_FONT.toLowerCase() && !this.isBarcodeFont(fontFamily);
+        // Font names are not case-sensitive, and variants like "Segoe UI Semibold" are a choice of the layout
+        return !fontFamily.toLowerCase().startsWith(this.TARGET_FONT.toLowerCase()) && !this.isBarcodeFont(fontFamily);
     }
 
     /**

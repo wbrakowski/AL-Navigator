@@ -3,10 +3,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ReportFontFixer, replaceDocumentContent } from './reportFontFixer';
 import { RdlExpressionFixer } from './rdlExpressionFixer';
-import { RdlcFileLocator } from '../al/report/rdlcFileLocator';
 import { getBaseReportName, isProcessingOnlyReport, isReportObject } from './reportAlText';
 import { addDatasetColumns, removeDatasetColumns } from './reportDataset';
-import { ALL_ANALYSIS_TYPES, analyzeReport, AnalysisType, findReportOfLayout, listOtherLayouts, readBaseReport, ReportAnalysis } from './reportFiles';
+import { ALL_ANALYSIS_TYPES, analyzeReport, AnalysisType, findReportOfLayout, readBaseReport, ReportAnalysis, resolveReportLayouts } from './reportFiles';
 import { ReportFinding } from './reportFindings';
 import { ReportDiagnostics } from './reportDiagnostics';
 
@@ -92,22 +91,29 @@ export class ReportAnalyzer {
             }
         }
 
-        const layoutPaths = RdlcFileLocator.parseALFileForRDLCLayouts(alContent, alDocument.uri.fsPath);
-        if (layoutPaths.length === 0) {
-            vscode.window.showErrorMessage('No RDL/RDLC layout files found in the AL report file. Make sure the report has RDLCLayout or rendering section with LayoutFile properties.');
+        const layouts = resolveReportLayouts(alContent, alDocument.uri.fsPath).filter(layout => layout.type !== 'other');
+        if (layouts.length === 0) {
+            vscode.window.showErrorMessage('No layout files found in the AL report file. Make sure the report has a layout property (RDLCLayout, WordLayout, ExcelLayout) or a rendering section with LayoutFile properties.');
             return;
         }
 
-        const existingLayouts = layoutPaths.filter(layoutPath => fs.existsSync(layoutPath));
+        const existingLayouts = layouts.filter(layout => fs.existsSync(layout.filePath));
         if (existingLayouts.length === 0) {
-            vscode.window.showErrorMessage(`Layout file(s) not found. Searched for: ${layoutPaths.join(', ')}`);
+            vscode.window.showErrorMessage(`Layout file(s) not found. Searched for: ${layouts.map(layout => layout.filePath).join(', ')}`);
             return;
         }
 
-        let selectedLayout = existingLayouts[0];
-        if (existingLayouts.length > 1) {
+        const rdlcLayouts = existingLayouts.filter(layout => layout.type === 'rdlc').map(layout => layout.filePath);
+        if (rdlcLayouts.length === 0) {
+            // Word and Excel layouts have no fonts or expressions to check, only the dataset is compared with them
+            await this.runAnalysis('dataset', undefined, alDocument);
+            return;
+        }
+
+        let selectedLayout = rdlcLayouts[0];
+        if (rdlcLayouts.length > 1) {
             const selected = await vscode.window.showQuickPick(
-                existingLayouts.map(layoutPath => ({
+                rdlcLayouts.map(layoutPath => ({
                     label: path.basename(layoutPath),
                     description: path.dirname(layoutPath),
                     filePath: layoutPath
@@ -153,7 +159,7 @@ export class ReportAnalyzer {
             options.push({
                 label: '$(database) Analyze Dataset Variables',
                 description: 'Find unused variables and missing fields',
-                detail: 'Shows which AL dataset fields are used/unused in the layout',
+                detail: 'Shows which AL dataset fields are used/unused in the layouts (RDLC, Word, Excel)',
                 id: 'dataset'
             });
         }
@@ -162,7 +168,7 @@ export class ReportAnalyzer {
         return selected ? selected.id : undefined;
     }
 
-    private static async runAnalysis(choice: AnalysisChoice, rdlDocument: vscode.TextDocument, alDocument?: vscode.TextDocument) {
+    private static async runAnalysis(choice: AnalysisChoice, rdlDocument: vscode.TextDocument | undefined, alDocument?: vscode.TextDocument) {
         let types: AnalysisType[] = choice === 'all' ? ALL_ANALYSIS_TYPES : [choice];
         if (!alDocument) {
             if (choice === 'dataset') {
@@ -172,11 +178,12 @@ export class ReportAnalyzer {
         }
 
         const al = alDocument ? { uri: alDocument.uri, content: alDocument.getText() } : undefined;
-        const analysis = await analyzeReport(rdlDocument.getText(), al, types);
+        const rdlcPath = rdlDocument ? rdlDocument.uri.fsPath : undefined;
+        const analysis = await analyzeReport({ rdlcPath, rdlContent: rdlDocument ? rdlDocument.getText() : undefined, al }, types);
         ReportDiagnostics.get().publish({
-            layoutPath: rdlDocument.uri.fsPath,
+            layoutPath: rdlcPath,
             alPath: alDocument ? alDocument.uri.fsPath : undefined,
-            otherLayouts: alDocument ? listOtherLayouts(alDocument.getText(), alDocument.uri.fsPath, rdlDocument.uri.fsPath) : [],
+            otherLayoutFiles: analysis.otherLayoutFiles,
             types,
             findings: analysis.findings
         });
@@ -203,12 +210,21 @@ export class ReportAnalyzer {
             results.push({ type: 'dataset', title: 'Dataset Analysis', issueCount: 0, issues: [{ message: analysis.datasetError, severity: 'error' }] });
         } else if (analysis.dataset) {
             const dataset = analysis.dataset;
+            const comparedLayouts = analysis.otherLayouts.filter(layout => !!layout.fields).map(layout => layout.path);
+            const notes: AnalysisIssue[] = [];
+            if (comparedLayouts.length > 0) {
+                notes.push({ message: `Also compared with: ${comparedLayouts.join(', ')}`, severity: 'info' });
+            }
+            if (dataset.unusedNote) {
+                notes.push({ message: dataset.unusedNote, severity: 'info' });
+            }
             results.push({
                 type: 'dataset',
                 title: 'Dataset Analysis',
                 issueCount: dataset.findings.length,
                 issues: [
                     ...toIssues(dataset.findings),
+                    ...notes,
                     { message: `Total fields defined in AL: ${dataset.columnCount}`, severity: 'info' },
                     { message: `Total fields used in layout: ${dataset.usedFieldCount}`, severity: 'info' }
                 ],
@@ -219,7 +235,7 @@ export class ReportAnalyzer {
         return results;
     }
 
-    private static async showResults(results: AnalysisResult[], rdlDocument: vscode.TextDocument, alDocument?: vscode.TextDocument) {
+    private static async showResults(results: AnalysisResult[], rdlDocument: vscode.TextDocument | undefined, alDocument?: vscode.TextDocument) {
         const totalIssues = results.reduce((sum, result) => sum + result.issueCount, 0);
         const hasErrors = results.some(result => result.issueCount === 0 && result.issues.some(issue => issue.severity === 'error'));
         if (totalIssues === 0 && !hasErrors) {
@@ -236,7 +252,9 @@ export class ReportAnalyzer {
         output.appendLine('  REPORT ANALYSIS RESULTS');
         output.appendLine('═══════════════════════════════════════════════════════');
         output.appendLine('');
-        output.appendLine(`Report File: ${path.basename(rdlDocument.fileName)}`);
+        if (rdlDocument) {
+            output.appendLine(`Report File: ${path.basename(rdlDocument.fileName)}`);
+        }
         if (alDocument) {
             output.appendLine(`AL File: ${path.basename(alDocument.fileName)}`);
         }
@@ -268,7 +286,7 @@ export class ReportAnalyzer {
         }
     }
 
-    private static async fixIssues(results: AnalysisResult[], rdlDocument: vscode.TextDocument, alDocument?: vscode.TextDocument) {
+    private static async fixIssues(results: AnalysisResult[], rdlDocument: vscode.TextDocument | undefined, alDocument?: vscode.TextDocument) {
         const fixOptions: Array<vscode.QuickPickItem & { fix: FixType }> = [];
         const unusedFields: string[] = [];
         const missingFields: string[] = [];
@@ -353,7 +371,7 @@ export class ReportAnalyzer {
         if (done.length > 0) {
             // The fixed files were saved. The Problems panel is updated here and not only by the file watcher,
             // so that it is up to date when the message appears.
-            await ReportDiagnostics.get().refreshFile(rdlDocument.uri.fsPath);
+            await ReportDiagnostics.get().refreshFile((rdlDocument || alDocument).uri.fsPath);
             vscode.window.showInformationMessage(`Report fixes applied: ${done.join('; ')}.`);
         }
     }

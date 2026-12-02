@@ -41,6 +41,20 @@ export function extractDatasetColumnNames(alContent: string): string[] {
 }
 
 /**
+ * Returns the names of all dataitems of an AL report or report extension.
+ */
+export function extractDataItemNames(alContent: string): string[] {
+    const names: string[] = [];
+    const dataItemRegex = /^[ \t]*dataitem\s*\(\s*([^;]+?)\s*;/gim;
+    let match: RegExpExecArray | null;
+
+    while ((match = dataItemRegex.exec(alContent)) !== null) {
+        names.push(match[1]);
+    }
+    return names;
+}
+
+/**
  * Compares the dataset columns of the AL report with the fields used in the layout.
  * unused: columns the layout never refers to. missing: fields the layout refers to but AL does not define.
  */

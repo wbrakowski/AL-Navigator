@@ -348,7 +348,7 @@ suite('Report problems and agent tools', () => {
 
         const [unused] = reportProblems(REPORT_FILE);
         assert.strictEqual(reportProblems(REPORT_FILE).length, 1);
-        assert.strictEqual(unused.message, 'Column "Unused" is not used in the layout CustomerOverview.rdlc');
+        assert.strictEqual(unused.message, 'Column "Unused" is not used in the layout');
         assert.strictEqual(unused.severity, vscode.DiagnosticSeverity.Information);
         assert.deepStrictEqual([unused.range.start.line, unused.range.end.character - unused.range.start.character], [UNUSED_COLUMN_LINE, 'Unused'.length]);
     });
@@ -417,6 +417,7 @@ suite('Report problems and agent tools', () => {
         assert.deepStrictEqual(await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE) }), {
             report: REPORT_FILE,
             layout: LAYOUT_FILE,
+            alsoCompared: undefined,
             missingColumns: [{ name: 'Missing', firstLine: MISSING_FIELD_LINE + 1, uses: 2 }],
             unusedColumns: [{ name: 'Unused', line: UNUSED_COLUMN_LINE + 1 }],
             expressions: [{ line: EXPRESSION_LINE + 1, problem: 'Code.GetData without parameters - Code.GetData' }],
@@ -442,7 +443,7 @@ suite('Report problems and agent tools', () => {
         assert.deepStrictEqual(result.notes, ['No AL report refers to this layout, so the dataset was not compared.']);
     });
 
-    test('analyze: names the layouts that were not checked and selects a layout by its file name', async () => {
+    test('analyze: compares the dataset with the further layouts and selects a layout by its file name', async () => {
         writeWorkspaceFile(REPORT_FILE, REPORT.replace(
             "    RDLCLayout = './src/report/CustomerOverview.rdlc';",
             [
@@ -450,7 +451,6 @@ suite('Report problems and agent tools', () => {
                 '    {',
                 "        layout(First) { Type = RDLC; LayoutFile = './src/report/CustomerOverview.rdlc'; }",
                 "        layout(Second) { Type = RDLC; LayoutFile = './src/report/Second.rdlc'; }",
-                "        layout(Word) { Type = Word; LayoutFile = './src/report/CustomerOverview.docx'; }",
                 '    }'
             ].join('\n')
         ));
@@ -458,22 +458,30 @@ suite('Report problems and agent tools', () => {
 
         const first = await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE) });
         assert.strictEqual(first.layout, LAYOUT_FILE);
-        assert.deepStrictEqual(first.unusedColumns.map(column => column.name), ['Unused'], 'the agent gets the unused column together with the note');
-        assert.deepStrictEqual(reportProblems(REPORT_FILE), [], 'a column that another layout can use is no problem in the Problems panel');
-        assert.strictEqual(reportProblems(LAYOUT_FILE).length, 4);
-        assert.deepStrictEqual(first.notes, [
-            'Further layouts of the report were not checked: ./src/report/Second.rdlc, ./src/report/CustomerOverview.docx. A column that is unused here can be used there.'
-        ]);
+        assert.deepStrictEqual(first.alsoCompared, ['./src/report/Second.rdlc']);
+        assert.deepStrictEqual(first.unusedColumns, [], 'the second layout uses the column "Unused"');
+        assert.deepStrictEqual(first.missingColumns, [{ name: 'Missing', firstLine: MISSING_FIELD_LINE + 1, uses: 2 }]);
+        assert.strictEqual(first.notes, undefined);
+        assert.deepStrictEqual(reportProblems(REPORT_FILE), []);
 
         const second = await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE), layoutPath: 'Second.rdlc' });
         assert.strictEqual(second.layout, 'src/report/Second.rdlc');
-        assert.deepStrictEqual(second.missingColumns, []);
+        assert.deepStrictEqual(second.missingColumns, [{ name: 'Missing', layout: './src/report/CustomerOverview.rdlc', uses: 2 }], 'the missing field of the other layout names its layout');
         assert.deepStrictEqual(second.unusedColumns, []);
 
         await assert.rejects(
             analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE), layoutPath: 'Third.rdlc' }),
-            /^Error: The report has no RDLC layout "Third\.rdlc"\. Its RDLC layouts: .*CustomerOverview\.rdlc, .*Second\.rdlc$/
+            /^Error: The report has no layout "Third\.rdlc"\. Its layouts: .*CustomerOverview\.rdlc, .*Second\.rdlc$/
         );
+    });
+
+    test('analyze: does not report unused columns when a layout of the report cannot be read', async () => {
+        writeWorkspaceFile(REPORT_FILE, REPORT.replace("    RDLCLayout = './src/report/CustomerOverview.rdlc';", "    RDLCLayout = './src/report/CustomerOverview.rdlc';\n    WordLayout = './src/report/Lost.docx';"));
+
+        const result = await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE) });
+        assert.deepStrictEqual(result.unusedColumns, []);
+        assert.deepStrictEqual(result.notes, ['Unused columns are not reported, because the layout ./src/report/Lost.docx could not be read.']);
+        assert.deepStrictEqual(reportProblems(REPORT_FILE), []);
     });
 
     test('analyze: a report extension finds its base report in the app packages', async () => {
@@ -525,11 +533,11 @@ suite('Report problems and agent tools', () => {
         writeWorkspaceFile('notes.txt', 'notes');
 
         const cases: [string, RegExp][] = [
-            ['src/DoesNotExist.Report.al', /^Error: File not found: src\/DoesNotExist\.Report\.al\. Pass the absolute path of an AL report or of an RDL\/RDLC layout\.$/],
+            ['src/DoesNotExist.Report.al', /^Error: File not found: src\/DoesNotExist\.Report\.al\. Pass the absolute path of an AL report or of a layout file \(\.rdlc, \.rdl, \.docx or \.xlsx\)\.$/],
             ['src/Helper.Codeunit.al', /does not contain a report or a report extension\.$/],
-            ['src/Batch.Report.al', /has no RDLC layout: neither an RDLCLayout property nor a rendering layout with an \.rdl or \.rdlc file\.$/],
+            ['src/Batch.Report.al', /has no layout: neither a layout property \(RDLCLayout, WordLayout, ExcelLayout\) nor a rendering layout with an \.rdlc, \.rdl, \.docx or \.xlsx file\.$/],
             ['src/Lost.Report.al', /^Error: Layout file\(s\) not found: .*Lost\.rdlc$/],
-            ['notes.txt', /is neither an AL file nor an RDL\/RDLC layout\.$/]
+            ['notes.txt', /is neither an AL file nor a layout file \(\.rdlc, \.rdl, \.docx or \.xlsx\)\.$/]
         ];
         for (const [filePath, message] of cases) {
             await assert.rejects(analyzeReportForAgent({ filePath }), message, filePath);
@@ -541,10 +549,11 @@ suite('Report problems and agent tools', () => {
     // ------------------------------------------------------------------------
 
     test('layout: describes the layout of a report and filters the textboxes', async () => {
-        const result = await getReportLayoutForAgent({ filePath: workspacePath(REPORT_FILE), search: 'Missing' });
+        const result: any = await getReportLayoutForAgent({ filePath: workspacePath(REPORT_FILE), search: 'Missing' });
 
         assert.strictEqual(result.report, REPORT_FILE);
         assert.strictEqual(result.layout, LAYOUT_FILE);
+        assert.strictEqual(result.type, 'rdlc');
         assert.strictEqual(result.otherLayouts, undefined);
         assert.strictEqual(result.textboxCount, 3);
         assert.deepStrictEqual(result.textboxes.map(textbox => textbox.name), ['Balance']);

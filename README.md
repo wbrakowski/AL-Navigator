@@ -16,7 +16,7 @@ create variables and parameters with a quick fix, switch the startup object of y
 | ----------------------- | -------------------------------------------------------------------------------------------------------------- |
 | **Variables**           | [Create local variables, global variables and parameters](#create-variables-and-parameters) with a quick fix.  |
 | **Startup object**      | [Select the startup object](#select-the-startup-object) of your launch.json from the status bar.               |
-| **Reports**             | [Copy reports including their layouts](#copy-reports-including-layout), [analyze and fix layouts](#analyze-and-optimize-reports), [rename columns](#rename-report-columns) in AL and RDLC at once. |
+| **Reports**             | [Copy reports including their layouts](#copy-reports-including-layout), [analyze and fix layouts](#analyze-and-optimize-reports), [rename columns](#rename-report-columns) in AL, RDLC and Word at once. |
 | **AI agents**           | [Report tools for agents](#report-tools-for-ai-agents) in the VS Code chat: analyze a report, describe its layout, rename columns, fix fonts, copy reports. |
 | **Translations**        | [Microsoft translations on hover and on demand](#microsoft-translations), [translations from comments into XLF files](#insert-translations-into-xlf-files). |
 
@@ -103,19 +103,22 @@ Open a report, a report extension or an RDL/RDLC layout and run `AL Navigator: A
 
 | Analysis        | Finds                                                                                                                                   | Fix                                                             |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| **Fonts**       | Fonts other than Segoe UI and text styles without a font (they fall back to Arial). Barcode fonts are left alone.                         | Sets Segoe UI.                                                  |
+| **Fonts**       | Fonts other than Segoe UI and text styles without a font (they fall back to Arial). Barcode fonts and variants like Segoe UI Semibold are left alone. | Sets Segoe UI.                                                  |
 | **Expressions** | Irregular RDL expressions such as `Code.GetData` without parameters or `Fields!Name` without `.Value`.                                  | Corrects the expression.                                        |
-| **Dataset**     | Columns of the AL dataset that the layout does not use, and fields that the layout uses but AL does not define.                         | Removes unused columns from AL, adds missing columns to AL.     |
+| **Dataset**     | Columns of the AL dataset that no layout uses, and fields that a layout uses but AL does not define.                                    | Removes unused columns from AL, adds missing columns to AL.     |
+
+Fonts and expressions are checked in RDLC layouts. The dataset is compared with **all layouts of the report: RDLC, Word and Excel**. A column counts as unused only if none of them uses it, and a report that only has Word or Excel layouts gets the dataset analysis right away.
 
 The results are listed in the output panel **Report Analysis**. With **Fix Issues** you select which fixes to apply. The changed files are saved.
 
-The findings also appear in the **Problems** panel, at the line they belong to: in the layout file and, for unused columns, in the AL file. Unused columns are only listed there when the report has no further layouts, because a Word, Excel or second RDLC layout can use them. An analyzed report stays under observation: when its layout or its AL file changes, by you, by an agent or by git, the analysis runs again and fixed findings disappear. `AL Navigator: Clear Report Problems` removes all of them.
+The findings also appear in the **Problems** panel, at the line they belong to: in the RDLC layout, and in the AL file for unused columns and for fields that a Word or Excel layout is missing (at the line that names the layout). An analyzed report stays under observation: when one of its layouts or its AL file changes, by you, by an agent or by git, the analysis runs again and fixed findings disappear. `AL Navigator: Clear Report Problems` removes all of them.
 
 Good to know:
 
-- From an AL file, the layout is found through `RDLCLayout` or the RDLC layouts of the `rendering` section. With several layouts you select one.
+- From an AL file, the layouts are found through the layout properties (`RDLCLayout`, `WordLayout`, `ExcelLayout`) and the `rendering` section. With several RDLC layouts you select the one whose fonts and expressions are checked.
 - From a layout file, the report that refers to this layout is found automatically. Without it, the dataset analysis is not offered.
 - For report extensions the columns of the base report are taken into account. Only the columns of the extension itself are reported as unused.
+- With an Excel layout no column is reported as unused: Business Central writes every column into the Data sheet of the workbook.
 - Added columns use their own name as source. Replace it with the right source expression.
 - Processing-only reports have no layout and cannot be analyzed.
 
@@ -123,25 +126,27 @@ Good to know:
 
 ### Rename Report Columns
 
-Rename a dataset column in the AL report and in all of its RDLC layouts in one step:
+Rename a dataset column in the AL report and in all of its RDLC and Word layouts in one step:
 
 1. Place the cursor in the line of a `column(...)` inside a dataitem.
 2. Run `AL Navigator: Rename report dataitem column` and enter the new name.
 
-The column is renamed in AL. In the layouts the field definition, its data field, all `Fields!Name` references and the automatically generated `NameFormat` field are renamed.
+The column is renamed in AL. In RDLC layouts the field definition, its data field, all `Fields!Name` references and the automatically generated `NameFormat` field are renamed. In Word layouts the content controls that show the column are bound to the new name. Close the layout in Word before you rename.
+
+Excel layouts are not changed: the names of the columns are also part of the queries and pivot tables of a workbook. The analysis shows what is left to change in Excel.
 
 ---
 
 ### Report Tools for AI Agents
 
-An RDLC layout is several thousand lines of XML, and the AL compiler does not tell you when a layout uses a column that no longer exists. AL Navigator offers its report functions as tools for the agents in the VS Code chat (for example GitHub Copilot), so that an agent does not have to read and edit layouts line by line:
+An RDLC layout is several thousand lines of XML, Word and Excel layouts are files an agent cannot read at all, and the AL compiler does not tell you when a layout uses a column that no longer exists. AL Navigator offers its report functions as tools for the agents in the VS Code chat (for example GitHub Copilot), so that an agent does not have to read and edit layouts line by line:
 
 | Tool                        | Reference               | What the agent gets                                                                                                                                      |
 | --------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Analyze AL Report**       | `#analyzeAlReport`      | Fields the layout uses but the AL dataset does not define, unused columns, irregular expressions and fonts, with line numbers. Changes nothing.          |
-| **Get AL Report Layout**    | `#getAlReportLayout`    | A compact description of a layout: dataset fields, parameters, fonts, tablixes with their groups, textboxes with expression and line. Changes nothing.   |
-| **Rename AL Report Column** | `#renameAlReportColumn` | Renames a column in the AL report and in all of its RDLC layouts, including the `NameFormat` field.                                                      |
-| **Fix AL Report Fonts**     | `#fixAlReportFonts`     | Sets Segoe UI in a layout. Barcode fonts are left alone.                                                                                                 |
+| **Analyze AL Report**       | `#analyzeAlReport`      | Fields that a layout (RDLC, Word, Excel) uses but the AL dataset does not define, columns that no layout uses, irregular expressions and fonts. Changes nothing. |
+| **Get AL Report Layout**    | `#getAlReportLayout`    | A compact description of a layout. RDLC: tablixes and textboxes with expression and line. Word: the fields the document shows. Excel: sheets, columns of the Data sheet, pivot tables. Changes nothing. |
+| **Rename AL Report Column** | `#renameAlReportColumn` | Renames a column in the AL report and in all of its RDLC and Word layouts.                                                                               |
+| **Fix AL Report Fonts**     | `#fixAlReportFonts`     | Sets Segoe UI in an RDLC layout. Barcode fonts are left alone.                                                                                           |
 | **Copy AL Report**          | `#copyAlReport`         | Copies a report with all layouts from an app package into the workspace, or creates a report extension for it.                                           |
 
 The agent picks the tools on its own. You can also name one in your prompt with its reference. Some prompts to try:
@@ -156,7 +161,7 @@ Good to know:
 - The tools that change files (rename, fonts, copy) ask for your confirmation first. Existing files are never overwritten by a copy.
 - The description of a layout is a fraction of the file: for "Standard Sales - Invoice" of the Base Application about 25 KB instead of 494 KB. With a search text only the matching textboxes are listed.
 - The findings of an analysis also appear in the **Problems** panel, see [Analyze and Optimize Reports](#analyze-and-optimize-reports).
-- Only RDLC layouts are read and changed, not Word or Excel layouts.
+- Word layouts are read and, when a column is renamed, changed. Excel layouts are read but never changed. Fonts and expressions are checked in RDLC layouts only.
 - The tools run on your machine. Their results go to the language model of your chat, like the content of any file the agent reads.
 - You can switch tools on and off in the tools list of the chat.
 
@@ -202,7 +207,7 @@ Supported comment prefixes: DEU, ENU, FRA, ESP (or ESN), ESM, ITA, NLD, NLB, DAN
 | **AL Navigator: Create a new report**                                                 | Copy a report including its layouts or create a report extension for it.                         |
 | **AL Navigator: Analyze and Optimize Report**                                         | Analyze fonts, expressions and the dataset of a report and fix the issues.                       |
 | **AL Navigator: Clear Report Problems**                                               | Remove the findings of the report analysis from the Problems panel.                              |
-| **AL Navigator: Rename report dataitem column**                                       | Rename a dataset column in the AL report and its RDLC layouts.                                   |
+| **AL Navigator: Rename report dataitem column**                                       | Rename a dataset column in the AL report and its RDLC and Word layouts.                          |
 | **AL Navigator: Show Microsoft Translation (English -> Target Language)**             | Show the Microsoft translation of an English text.                                               |
 | **AL Navigator: Show Microsoft Translation (Target Language -> English)**             | Show the English text of a Microsoft translation.                                                |
 | **AL Navigator: Show translation and copy to clipboard (English -> Target Language)** | Show the Microsoft translation and copy it to the clipboard.                                     |

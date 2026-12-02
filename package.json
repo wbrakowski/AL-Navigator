@@ -2,7 +2,7 @@
 	"name": "al-navigator",
 	"displayName": "AL Navigator",
 	"description": "Create variables and parameters like a pro. Select the startup object in your launch.json with one click. Copy, analyze and fix reports including their layouts, by hand or with your AI agent. Look up Microsoft translations on hover.",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"publisher": "wbrakowski",
 	"license": "MIT",
 	"url": "https://github.com/wbrakowski/al-navigator",
@@ -97,18 +97,18 @@
 				"toolReferenceName": "analyzeAlReport",
 				"canBeReferencedInPrompt": true,
 				"icon": "$(checklist)",
-				"userDescription": "Check a Business Central report against its RDLC layout: dataset columns, expressions and fonts.",
-				"modelDescription": "Checks a Business Central AL report against its RDLC layout without changing any file. Returns JSON with: missingColumns (fields the layout uses but the AL dataset does not define; they fail when the report runs and the AL compiler does not report them), unusedColumns (dataset columns the layout never uses), expressions (irregular RDL expressions), fonts (fonts other than Segoe UI, grouped by font) and stylesWithoutFont. Line numbers are one-based. Use this tool after changing the dataset of a report or its layout, and instead of reading a layout file, which is usually several thousand lines of XML. Only RDLC layouts are checked, not Word or Excel layouts. The findings also appear in the Problems panel.",
+				"userDescription": "Check a Business Central report against its layouts (RDLC, Word, Excel): dataset columns, expressions and fonts.",
+				"modelDescription": "Checks a Business Central AL report against all of its layouts (RDLC, Word and Excel) without changing any file. Returns JSON with: missingColumns (fields a layout uses but the AL dataset does not define; they fail when the report runs and the AL compiler does not report them; an entry has firstLine for the analyzed RDLC layout or layout for a further layout), unusedColumns (dataset columns that no layout uses), alsoCompared (the further layouts that were compared), and for the RDLC layout expressions (irregular RDL expressions), fonts (fonts other than Segoe UI, grouped by font) and stylesWithoutFont. Line numbers are one-based. Use this tool after changing the dataset of a report or one of its layouts, and instead of reading a layout file: an RDLC layout is usually several thousand lines of XML, Word and Excel layouts are binary files. The findings also appear in the Problems panel.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
 						"filePath": {
 							"type": "string",
-							"description": "Absolute path of the AL file of the report or report extension, or of an RDL/RDLC layout file. From a layout file, the report that refers to it is found automatically."
+							"description": "Absolute path of the AL file of the report or report extension, or of a layout file (.rdlc, .rdl, .docx, .xlsx). From a layout file, the report that refers to it is found automatically."
 						},
 						"layoutPath": {
 							"type": "string",
-							"description": "Only for an AL report with several RDLC layouts: path or file name of the layout to check. Without it the first RDLC layout is checked."
+							"description": "Only for an AL report with several RDLC layouts: path or file name of the RDLC layout whose expressions and fonts are checked. Without it the first RDLC layout is used. The dataset is always compared with all layouts."
 						}
 					},
 					"required": [
@@ -122,22 +122,22 @@
 				"toolReferenceName": "getAlReportLayout",
 				"canBeReferencedInPrompt": true,
 				"icon": "$(list-tree)",
-				"userDescription": "Get a compact description of an RDLC report layout instead of its XML.",
-				"modelDescription": "Returns a compact JSON description of an RDL/RDLC report layout of Business Central without changing any file: the dataset fields, the report parameters, the fonts with their number of uses, the functions of the custom code, the tablixes with their groups, rows and columns, and the textboxes with their name, value or expression, enclosing tablix and one-based line. Use this tool before reading or editing a layout: the layout is usually several thousand lines of XML, and with the line numbers you can read only the part you need. Pass search to list only the textboxes whose name or value contains a text, for example a field name.",
+				"userDescription": "Get a compact description of a report layout (RDLC, Word or Excel) instead of its content.",
+				"modelDescription": "Returns a compact JSON description of a report layout of Business Central without changing any file. For an RDLC layout (type rdlc): the dataset fields, the report parameters, the fonts with their number of uses, the functions of the custom code, the tablixes with their groups, rows and columns, and the textboxes with their name, value or expression, enclosing tablix and one-based line. For a Word layout (type word): the fields of the report data that the document shows, with their path and the part of the document (document, header, footer), and the repeaters. For an Excel layout (type excel): the sheets, the columns of the Data sheet, the further tables and the pivot tables with their fields. Use this tool before reading or editing a layout: an RDLC layout is usually several thousand lines of XML, and with the line numbers you can read only the part you need. Word and Excel layouts are binary files that you cannot read otherwise. Pass search to list only the textboxes, fields or columns whose name or value contains a text.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
 						"filePath": {
 							"type": "string",
-							"description": "Absolute path of an RDL/RDLC layout file, or of the AL file of a report or report extension that refers to it."
+							"description": "Absolute path of a layout file (.rdlc, .rdl, .docx, .xlsx), or of the AL file of a report or report extension that refers to it."
 						},
 						"layoutPath": {
 							"type": "string",
-							"description": "Only for an AL report with several RDLC layouts: path or file name of the layout to describe. Without it the first RDLC layout is described."
+							"description": "Only for an AL report with several layouts: path or file name of the layout to describe, for example the Word layout. Without it the first RDLC layout is described, or the first layout if the report has no RDLC layout."
 						},
 						"search": {
 							"type": "string",
-							"description": "Lists only the textboxes whose name or value contains this text, ignoring case. For example the name of a dataset field."
+							"description": "Lists only the textboxes (RDLC), fields (Word) or columns of the Data sheet (Excel) whose name or value contains this text, ignoring case. For example the name of a dataset column."
 						}
 					},
 					"required": [
@@ -151,8 +151,8 @@
 				"toolReferenceName": "renameAlReportColumn",
 				"canBeReferencedInPrompt": true,
 				"icon": "$(symbol-field)",
-				"userDescription": "Rename a dataset column in a Business Central report and in its RDLC layouts.",
-				"modelDescription": "Renames a dataset column of a Business Central AL report in one step: the column in the AL file and, in all RDLC layouts of the report, the field definition, its data field, every Fields! reference and the automatically generated <name>Format field. The source expression of the column and other fields that start with the same name stay unchanged. Use this tool instead of editing the AL file and the layout XML separately. Word and Excel layouts are not updated.",
+				"userDescription": "Rename a dataset column in a Business Central report and in its RDLC and Word layouts.",
+				"modelDescription": "Renames a dataset column of a Business Central AL report in one step: the column in the AL file and the field in all RDLC and Word layouts of the report. In an RDLC layout that is the field definition, its data field, every Fields! reference and the automatically generated <name>Format field. In a Word layout that is the binding and the title of every content control that shows the column. The source expression of the column and other fields that start with the same name stay unchanged. Use this tool instead of editing the AL file and the layouts separately. Excel layouts are not updated: the result names them, and alnavigator_analyze_report lists what is left to change in Excel.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -183,7 +183,7 @@
 				"canBeReferencedInPrompt": true,
 				"icon": "$(symbol-color)",
 				"userDescription": "Set Segoe UI in an RDLC report layout, except for barcode fonts.",
-				"modelDescription": "Sets the font Segoe UI in an RDL/RDLC report layout of Business Central: replaces every other font family and adds the font to text styles that define none (they fall back to Arial). Barcode fonts are left unchanged. Returns the number of changed places. Use this tool for the fonts and stylesWithoutFont findings of alnavigator_analyze_report instead of editing the layout XML.",
+				"modelDescription": "Sets the font Segoe UI in an RDL/RDLC report layout of Business Central: replaces every other font family and adds the font to text styles that define none (they fall back to Arial). Barcode fonts and variants like Segoe UI Semibold are left unchanged. Returns the number of changed places. Use this tool for the fonts and stylesWithoutFont findings of alnavigator_analyze_report instead of editing the layout XML. It does not change Word or Excel layouts.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {

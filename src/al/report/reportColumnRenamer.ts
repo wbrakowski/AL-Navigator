@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { variableSync } from './variableSync';
-import { RdlcFileLocator } from './rdlcFileLocator';
 import { isReportObject } from '../../report/reportAlText';
+import { resolveReportLayouts } from '../../report/reportFiles';
 
 export const VALID_COLUMN_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -32,7 +32,7 @@ export function isInsideDataset(lines: string[], lineNo: number): boolean {
 }
 
 /**
- * Renames the dataset column in the cursor line in the AL report and in its RDLC layouts
+ * Renames the dataset column in the cursor line in the AL report and in its RDLC and Word layouts
  */
 export async function renameReportColumn(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
@@ -72,14 +72,20 @@ export async function renameReportColumn(): Promise<void> {
     }
 
     try {
-        const layoutPaths = RdlcFileLocator.parseALFileForRDLCLayouts(content, document.uri.fsPath);
-        const updatedLayouts = variableSync.renameFieldInRdlFiles(layoutPaths, column.name, newName);
+        const layouts = resolveReportLayouts(content, document.uri.fsPath);
+        const filesOfType = (type: string) => layouts.filter(layout => layout.type === type).map(layout => layout.filePath);
+        const updatedLayouts = [
+            ...variableSync.renameFieldInRdlFiles(filesOfType('rdlc'), column.name, newName),
+            ...variableSync.renameFieldInWordFiles(filesOfType('word'), column.name, newName)
+        ];
+        // The names of the columns are also part of the queries inside a workbook, which are not changed
+        const excelNote = filesOfType('excel').length > 0 ? ' Excel layouts are not updated.' : '';
         vscode.window.showInformationMessage(
-            updatedLayouts.length > 0
-                ? `Renamed '${column.name}' to '${newName}' in the AL file and in ${updatedLayouts.length} RDL(C) file(s).`
-                : `Renamed '${column.name}' to '${newName}' in the AL file. No RDL(C) file uses this column.`
+            (updatedLayouts.length > 0
+                ? `Renamed '${column.name}' to '${newName}' in the AL file and in ${updatedLayouts.length} layout file(s).`
+                : `Renamed '${column.name}' to '${newName}' in the AL file. No layout file uses this column.`) + excelNote
         );
     } catch (error) {
-        vscode.window.showErrorMessage(`Renamed '${column.name}' to '${newName}' in the AL file, but the RDL(C) update failed: ${error.message}`);
+        vscode.window.showErrorMessage(`Renamed '${column.name}' to '${newName}' in the AL file, but the update of the layouts failed: ${error.message}`);
     }
 }

@@ -4,23 +4,22 @@ import * as path from 'path';
 import * as FolderHelper from '../files/folderHelper';
 import { getAllReportsFromAppFiles } from '../files/fileHelper';
 import { Report } from '../al/report/report';
-import { RdlcFileLocator } from '../al/report/rdlcFileLocator';
-import { extractLayoutFiles } from '../al/report/reportLayoutFiles';
 import { VALID_COLUMN_NAME } from '../al/report/reportColumnRenamer';
 import { variableSync } from '../al/report/variableSync';
 import { isReportObject } from './reportAlText';
 import { extractDatasetColumnNames, renameDatasetColumn } from './reportDataset';
 import { ReportDiagnostics } from './reportDiagnostics';
-import { ALL_ANALYSIS_TYPES, analyzeReport, findReportFiles, readTextFile, resolveWorkspacePath, writeTextFile } from './reportFiles';
+import { ALL_ANALYSIS_TYPES, analyzeReport, findReportFiles, readTextFile, resolveReportLayouts, resolveWorkspacePath, writeTextFile } from './reportFiles';
 import { summarizeFindings } from './reportFindings';
 import { ReportFontFixer } from './reportFontFixer';
-import { summarizeLayout } from './reportLayoutSummary';
+import { summarizeExcelLayout, summarizeLayout, summarizeWordLayout } from './reportLayoutSummary';
+import { readExcelLayout, readWordLayout } from './officeLayouts';
 import { log } from '../additional/console';
 
 export interface ReportFileInput {
-    /** An AL report or report extension, or an RDL/RDLC layout */
+    /** An AL report or report extension, or a layout file */
     filePath: string;
-    /** Selects one of several RDLC layouts of the AL report */
+    /** Selects one of several layouts of the AL report */
     layoutPath?: string;
 }
 
@@ -67,10 +66,15 @@ function requireText(input: object, property: string, hint: string): string {
 
 export async function analyzeReportForAgent(input: ReportFileInput) {
     const files = await findReportFiles(input.filePath, input.layoutPath);
+    // Fonts, expressions and line numbers exist for an RDLC layout only. Word and Excel layouts are part of the dataset comparison.
+    const rdlcPath = files.layoutType === 'rdlc' ? files.layoutPath : undefined;
+    if (!files.alPath && !rdlcPath) {
+        throw new Error(`No AL report refers to ${input.filePath}. A Word or Excel layout can only be checked against its report: pass the AL file of the report.`);
+    }
     const al = files.alPath ? { uri: vscode.Uri.file(files.alPath), content: readTextFile(files.alPath) } : undefined;
-    const types = ALL_ANALYSIS_TYPES.filter(type => type !== 'dataset' || !!al);
-    const analysis = await analyzeReport(readTextFile(files.layoutPath), al, types);
-    ReportDiagnostics.get().publish({ layoutPath: files.layoutPath, alPath: files.alPath, otherLayouts: files.otherLayouts, types, findings: analysis.findings });
+    const types = ALL_ANALYSIS_TYPES.filter(type => type === 'dataset' ? !!al : !!rdlcPath);
+    const analysis = await analyzeReport({ rdlcPath, al }, types);
+    ReportDiagnostics.get().publish({ layoutPath: rdlcPath, alPath: files.alPath, otherLayoutFiles: analysis.otherLayoutFiles, types, findings: analysis.findings });
 
     const { missingColumns, unusedColumns, ...layoutFindings } = summarizeFindings(analysis.findings);
     const notes: string[] = [];
@@ -80,27 +84,34 @@ export async function analyzeReportForAgent(input: ReportFileInput) {
     if (analysis.datasetError) {
         notes.push(analysis.datasetError);
     }
-    if (files.otherLayouts.length > 0) {
-        notes.push(`Further layouts of the report were not checked: ${files.otherLayouts.join(', ')}. A column that is unused here can be used there.`);
+    if (analysis.dataset && analysis.dataset.unusedNote) {
+        notes.push(analysis.dataset.unusedNote);
     }
+    const comparedLayouts = analysis.otherLayouts.filter(layout => !!layout.fields).map(layout => layout.path);
 
     return {
         report: files.alPath ? toRelativePath(files.alPath) : undefined,
-        layout: toRelativePath(files.layoutPath),
+        layout: rdlcPath ? toRelativePath(rdlcPath) : undefined,
+        // The further layouts whose fields were compared with the dataset as well
+        alsoCompared: comparedLayouts.length > 0 ? comparedLayouts : undefined,
         // Without a comparison the lists are left out, an empty list would read as "nothing found"
         ...(analysis.dataset ? { missingColumns, unusedColumns } : {}),
-        ...layoutFindings,
+        ...(rdlcPath ? layoutFindings : {}),
         notes: notes.length > 0 ? notes : undefined
     };
 }
 
 export async function getReportLayoutForAgent(input: LayoutInput) {
     const files = await findReportFiles(input.filePath, input.layoutPath);
+    const description = files.layoutType === 'word' ? summarizeWordLayout(readWordLayout(fs.readFileSync(files.layoutPath)), input.search)
+        : files.layoutType === 'excel' ? summarizeExcelLayout(readExcelLayout(fs.readFileSync(files.layoutPath)), input.search)
+            : summarizeLayout(readTextFile(files.layoutPath), input.search);
     return {
         report: files.alPath ? toRelativePath(files.alPath) : undefined,
         layout: toRelativePath(files.layoutPath),
+        type: files.layoutType,
         otherLayouts: files.otherLayouts.length > 0 ? files.otherLayouts : undefined,
-        ...summarizeLayout(readTextFile(files.layoutPath), input.search)
+        ...description
     };
 }
 
@@ -131,22 +142,31 @@ export async function renameReportColumnForAgent(input: RenameColumnInput) {
     }
 
     await writeTextFile(alPath, renamed.content);
-    const layoutPaths = RdlcFileLocator.parseALFileForRDLCLayouts(alContent, alPath);
-    const updatedLayouts = variableSync.renameFieldInRdlFiles(layoutPaths, renamed.oldName, newName);
+    const layouts = resolveReportLayouts(alContent, alPath);
+    const filesOfType = (type: string) => layouts.filter(layout => layout.type === type).map(layout => layout.filePath);
+    const updatedLayouts = [
+        ...variableSync.renameFieldInRdlFiles(filesOfType('rdlc'), renamed.oldName, newName),
+        ...variableSync.renameFieldInWordFiles(filesOfType('word'), renamed.oldName, newName)
+    ];
     await ReportDiagnostics.get().refreshFile(alPath);
 
-    const otherLayouts = extractLayoutFiles(alContent).filter(layout => layout.type !== 'rdlc').map(layout => layout.path);
+    const excelLayouts = layouts.filter(layout => layout.type === 'excel').map(layout => layout.path);
     log(`Renamed column ${renamed.oldName} to ${newName} in ${alPath} and ${updatedLayouts.length} layout(s)`);
     return {
         report: toRelativePath(alPath),
         renamed: { from: renamed.oldName, to: newName },
         updatedLayouts: updatedLayouts.map(toRelativePath),
-        note: otherLayouts.length > 0 ? `Word and Excel layouts are not updated: ${otherLayouts.join(', ')}` : undefined
+        note: excelLayouts.length > 0
+            ? `Excel layouts are not updated: ${excelLayouts.join(', ')}. Their queries and pivot tables still use the old name and have to be changed in Excel.`
+            : undefined
     };
 }
 
 export async function fixReportFontsForAgent(input: ReportFileInput) {
     const files = await findReportFiles(input.filePath, input.layoutPath);
+    if (files.layoutType !== 'rdlc') {
+        throw new Error(`${fileNameOf(files.layoutPath)} is not an RDLC layout. The font can only be set in RDLC layouts.`);
+    }
     const result = ReportFontFixer.fixFonts(readTextFile(files.layoutPath));
     if (result.replaced + result.added > 0) {
         await writeTextFile(files.layoutPath, result.content);
