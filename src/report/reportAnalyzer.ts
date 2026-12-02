@@ -273,7 +273,9 @@ export class ReportAnalyzer {
         }
         output.appendLine('');
         output.appendLine('═══════════════════════════════════════════════════════');
-        output.show();
+        // The focus stays in the editor. With the focus in the output panel, VS Code reports the panel
+        // as active editor and the next command would not find the report.
+        output.show(true);
 
         const summary = `Found ${totalIssues} issue(s). View details in 'Report Analysis' output panel.`;
         if (totalIssues === 0) {

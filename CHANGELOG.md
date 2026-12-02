@@ -2,6 +2,17 @@
 
 All notable changes to the "AL Navigator" extension are documented here, newest version first.
 
+### **[1.0.1]**
+
+The dialog flows of all commands are now covered by automated tests. The tests found three errors:
+
+- **Fixed:** Create variable or parameter: when another name was selected for the variable, the name in the code was only replaced correctly if the cursor was at the end of the name. With the cursor after the `F` of `Foo.Find()`, the result was `SalesHeaderoo.Find()`
+- **Fixed:** Analyze report: the output panel with the results took the focus. A second analysis or a column rename started right afterwards did not find the report in the editor and showed an error instead. The focus now stays in the editor
+- **Fixed:** Select startup object: with several launch.json files in the workspace, the files are now listed in a fixed order (by path) and the status bar always reads the first of them. Before, the order depended on the file search
+
+**Internal**
+- 285 automated tests (before: 211). The new tests run the commands in a workspace of their own and answer the quick picks, input boxes and messages like a user would
+
 ### **[1.0.0]**
 
 A cleanup release: features that are no longer needed are gone, everything that stays was reviewed, corrected and covered by automated tests.

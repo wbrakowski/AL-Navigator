@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
-import { getCurrentStartupObjectName } from './launchjson_updater';
+import { findLaunchJsonFiles, getCurrentStartupObjectName } from './launchjson_updater';
 import { getStartupObject, parseLaunchJson } from './launchJsonEditor';
 
 /** Status bar button that shows the current startup object and opens the startup object selection */
@@ -32,7 +32,7 @@ export class QuickLaunchStatusBar {
     // Reads the startup object from the first launch.json of the workspace
     private async getCurrentStartupObject(): Promise<{ id: number; type: string; name?: string } | undefined> {
         try {
-            const launchJsonFiles = await vscode.workspace.findFiles('**/.vscode/launch.json', '**/node_modules/**');
+            const launchJsonFiles = await findLaunchJsonFiles();
             if (launchJsonFiles.length === 0) {
                 return undefined;
             }

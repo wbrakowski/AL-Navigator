@@ -104,10 +104,12 @@ export class ALAddVarOrParamCodeCommand extends ALCodeCommand {
 
         if (editor) {
             if (newVarName !== "") {
+                // The cursor can be anywhere in the name, so the name is located in the line instead of counted back from the cursor
+                const nameRange = editor.document.getWordRangeAtPosition(range.start, /\w+/);
+                const replaceRange = nameRange && editor.document.getText(nameRange) === varNameOriginal
+                    ? nameRange
+                    : new vscode.Range(new vscode.Position(range.start.line, range.start.character - varNameOriginal.length), range.end);
                 const success = await editor.edit(editBuilder => {
-                    let startCharacter = range.start.character - varNameOriginal.length;
-                    let startPos = new vscode.Position(range.start.line, startCharacter);
-                    let replaceRange = new vscode.Range(startPos, range.end);
                     editBuilder.replace(replaceRange, newVarName);
                 });
 
