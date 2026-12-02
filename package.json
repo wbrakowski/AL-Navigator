@@ -2,7 +2,7 @@
 	"name": "al-navigator",
 	"displayName": "AL Navigator",
 	"description": "Create variables and parameters like a pro. Select the startup object in your launch.json with one click. Copy, analyze and fix reports including their layouts. Look up Microsoft translations on hover.",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"publisher": "wbrakowski",
 	"license": "MIT",
 	"url": "https://github.com/wbrakowski/al-navigator",

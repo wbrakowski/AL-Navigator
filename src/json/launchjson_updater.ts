@@ -191,7 +191,7 @@ export async function selectStartupObjectId() {
     }
 
     const config = vscode.workspace.getConfiguration('alNavigator');
-    const launchJsonFiles = await vscode.workspace.findFiles('**/.vscode/launch.json', '**/node_modules/**');
+    const launchJsonFiles = await findLaunchJsonFiles();
     const selectedLaunchJsons = config.get<boolean>('updateAllLaunchJsons', false)
         ? launchJsonFiles
         : await selectLaunchJsonFiles(launchJsonFiles);
@@ -319,6 +319,12 @@ async function showAllObjects(workspaceFolder: string, currentObject?: ScannedOb
 // ============================================================================
 // launch.json selection and update
 // ============================================================================
+
+/** The launch.json files of the workspace, sorted by path because the file search returns them in no fixed order */
+export async function findLaunchJsonFiles(): Promise<vscode.Uri[]> {
+    const files = await vscode.workspace.findFiles('**/.vscode/launch.json', '**/node_modules/**');
+    return files.sort((a, b) => a.fsPath.localeCompare(b.fsPath));
+}
 
 // The name of the folder that contains the .vscode folder of a launch.json
 function getProjectFolderName(launchJsonPath: string): string {

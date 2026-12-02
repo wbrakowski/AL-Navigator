@@ -89,9 +89,12 @@ npx vsce package  # create the .vsix
 ```
 
 - Tests run with `--disable-extensions`, so AZ AL Dev Tools is not available. Tests that need object lists replace `ALCodeOutlineExtension.getObjectList` (see `workspace.test.ts`).
-- Helpers for editors, temp folders and a fake extension context are in `src/test/suite/testHelper.ts`.
+- `runTest.ts` opens an empty workspace folder and a fresh user data folder for every run. Both are removed afterwards.
+- Helpers for editors, temp folders, .app files, the test workspace and a fake extension context are in `src/test/suite/testHelper.ts`.
 - Every bug fix and every new function gets a test. Put new logic into a function without `vscode` API so that it can be tested directly.
-- Flows with dialogs (quick picks, input boxes) are not covered by tests. Check them manually with F5 ("Run Extension") in a workspace with AL files.
+- Flows with dialogs are tested in the `*Flow*.test.ts` files and `variableQuickFix.test.ts`. `FakeDialogs` replaces quick picks, input boxes and messages: the test prepares the answers of the user (`pick`, `type`, `press`) and checks the shown dialogs and messages. A dialog without a prepared answer fails the test.
+- Flow tests write their files with `writeWorkspaceFile()` and open them with `openWorkspaceFile()`. Do not open them another way: VS Code keeps closed documents in memory, and only `openWorkspaceFile()` reloads documents that differ from their file.
+- Not covered by tests: the appearance of dialogs, hover and quick fixes inside the editor, and everything that needs the AL Language extension or AZ AL Dev Tools (real diagnostics, object lists, object ID suggestion). Check these with F5 ("Run Extension") in a workspace with AL files.
 - `manifest.test.ts` checks that commands are registered, that README documents every command and setting, and that CHANGELOG has an entry for the version in package.json.
 
 ## Release Process

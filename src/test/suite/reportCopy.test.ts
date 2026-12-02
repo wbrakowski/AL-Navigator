@@ -8,7 +8,7 @@ import { toWorkspaceRelativeFolder } from '../../files/folderHelper';
 import { buildLayoutCopyPairs, extractLayoutFiles, prepareCopiedReport, updateLayoutReferences } from '../../al/report/reportLayoutFiles';
 import { reportTextBuilder } from '../../al/report/reportTextBuilder';
 import { RdlcFileLocator } from '../../al/report/rdlcFileLocator';
-import { createTempDir, removeTempDir } from './testHelper';
+import { createAppFile, createTempDir, removeTempDir } from './testHelper';
 
 const MODERN_REPORT = [
     'report 1305 "Standard Sales - Order Conf."',
@@ -63,21 +63,9 @@ const PROCESSING_ONLY_REPORT = 'report 292 "Copy Sales Document"\n{\n    Process
 suite('App packages', () => {
     let tempDir: string;
 
-    function createAppFile(fileName: string, entries: { [entryName: string]: string }): string {
-        const zip = new AdmZip();
-        for (const entryName of Object.keys(entries)) {
-            zip.addFile(entryName, Buffer.from(entries[entryName], 'utf8'));
-        }
-        const header = Buffer.alloc(40);
-        header.write('NAVX');
-        const filePath = path.join(tempDir, fileName);
-        fs.writeFileSync(filePath, Buffer.concat([header, zip.toBuffer()]));
-        return filePath;
-    }
-
     suiteSetup(() => {
         tempDir = createTempDir();
-        createAppFile('Microsoft_Base Application_27.0.0.0.app', {
+        createAppFile(path.join(tempDir, 'Microsoft_Base Application_27.0.0.0.app'), {
             'src/Sales/Document/StandardSalesOrderConf.Report.al': MODERN_REPORT,
             'src/Sales/Document/StandardSalesOrderConf.rdlc': '<Report>rdlc</Report>',
             'src/Sales/Document/StandardSalesOrderConf.docx': 'word',
@@ -85,7 +73,7 @@ suite('App packages', () => {
             'src/Sales/Customer/CustomerList.Page.al': 'page 22 "Customer List"\n{\n}',
             'SymbolReference.json': '{}'
         });
-        createAppFile('Contoso_Symbols Only_1.0.0.0.app', { 'SymbolReference.json': '{}' });
+        createAppFile(path.join(tempDir, 'Contoso_Symbols Only_1.0.0.0.app'), { 'SymbolReference.json': '{}' });
         fs.writeFileSync(path.join(tempDir, 'Broken_App_1.0.0.0.app'), 'this is not an app file');
     });
     suiteTeardown(() => removeTempDir(tempDir));
