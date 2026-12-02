@@ -12,8 +12,9 @@ async function main() {
 		// Passed to --extensionTestsPath
 		const extensionTestsPath = path.resolve(__dirname, './suite/index');
 
-		// Download VS Code, unzip it and run the integration test
-		await runTests({ extensionDevelopmentPath, extensionTestsPath });
+		// Download VS Code, unzip it and run the integration test.
+		// Other extensions are disabled, the tests only need the modules of this extension.
+		await runTests({ extensionDevelopmentPath, extensionTestsPath, launchArgs: ['--disable-extensions'] });
 	} catch (err) {
 		console.error('Failed to run tests');
 		process.exit(1);

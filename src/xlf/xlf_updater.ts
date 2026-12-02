@@ -1,106 +1,85 @@
 import * as vscode from 'vscode';
+import { getCommentLanguagePrefix } from '../json/objectTranslations';
 
-// Mapping between XLF file language codes and note prefixes
-const languageMap: Record<string, string> = {
-    'de-DE': 'DEU',
-    'en-US': 'ENU',
-    'es-ES': 'ESN',
-    'fr-FR': 'FRA',
-    'it-IT': 'ITA',
-    'nl-NL': 'NLD',
-    'da-DK': 'DAN',
-    'sv-SE': 'SVE',
-    'no-NO': 'NOR',
-    'fi-FI': 'FIN',
-};
+// Placeholders that NAB AL Tools writes into targets that still need a translation
+const UNTRANSLATED_TARGETS = ['', '[NAB: NOT TRANSLATED]', '[NAB: REVIEW]'];
+
+/**
+ * Returns the language prefix used in developer comments (e.g. "DEU") for an XLF file like "MyApp.de-DE.xlf" or "de-DE.xlf"
+ */
+export function getXlfLanguagePrefix(fileName: string): string | undefined {
+    const languageMatch = /(?:^|[.\\/])([a-z]{2}-[a-z]{2})\.xlf$/i.exec(fileName);
+    return languageMatch ? getCommentLanguagePrefix(languageMatch[1]) : undefined;
+}
+
+/**
+ * Copies translations from developer notes like DEU="Debitor" into the target elements of an XLF file.
+ * Targets that already contain a translation are left untouched.
+ */
+export function insertTranslationsFromComments(xlfContent: string, languagePrefix: string): { content: string; updateCount: number } {
+    const eol = xlfContent.includes('\r\n') ? '\r\n' : '\n';
+    const translationRegex = new RegExp(`\\b(?:${languagePrefix})=(?:"([^"]*)"|&quot;(.*?)&quot;|([^<]+))`, 'i');
+    let updateCount = 0;
+
+    const content = xlfContent.replace(/<trans-unit\b[^>]*>[\s\S]*?<\/trans-unit>/g, (unit) => {
+        const noteMatch = /<note\b[^>]*from="Developer"[^>]*>([\s\S]*?)<\/note>/i.exec(unit);
+        const translationMatch = noteMatch ? translationRegex.exec(noteMatch[1]) : null;
+        const translation = translationMatch ? (translationMatch[1] || translationMatch[2] || translationMatch[3] || '').trim() : '';
+        if (translation === '') {
+            return unit;
+        }
+        const target = `<target>${translation}</target>`;
+
+        const targetMatch = /<target\b[^>]*?(?:\/>|>([\s\S]*?)<\/target>)/.exec(unit);
+        if (targetMatch) {
+            if (!UNTRANSLATED_TARGETS.includes((targetMatch[1] || '').trim())) {
+                return unit;
+            }
+            updateCount++;
+            return unit.replace(targetMatch[0], () => target);
+        }
+
+        const sourceMatch = /^([ \t]*)<source\b[^>]*>[\s\S]*?<\/source>/m.exec(unit);
+        if (!sourceMatch) {
+            return unit;
+        }
+        updateCount++;
+        return unit.replace(sourceMatch[0], () => `${sourceMatch[0]}${eol}${sourceMatch[1]}${target}`);
+    });
+
+    return { content, updateCount };
+}
 
 export async function insertTranslationFromComment() {
     const editor = vscode.window.activeTextEditor;
-
-    if (!editor || !editor.document.fileName.endsWith('.xlf')) {
+    if (!editor || !editor.document.fileName.toLowerCase().endsWith('.xlf')) {
         vscode.window.showErrorMessage('Please open a valid XLF file.');
         return;
     }
 
-    const fileName = editor.document.fileName;
-
-    if (fileName.includes('g.xlf')) {
+    const document = editor.document;
+    if (document.fileName.toLowerCase().endsWith('.g.xlf')) {
         vscode.window.showErrorMessage('Source XLF files (g.xlf) cannot be processed.');
         return;
     }
 
-    const languageCode = Object.keys(languageMap).find(lang => fileName.includes(lang));
-    if (!languageCode) {
-        vscode.window.showErrorMessage('Unsupported language file.');
+    const languagePrefix = getXlfLanguagePrefix(document.fileName);
+    if (!languagePrefix) {
+        vscode.window.showErrorMessage('Unsupported language file. The file name has to contain a supported language code, e.g. MyApp.de-DE.xlf.');
         return;
     }
-    const languagePrefix = languageMap[languageCode];
 
-    const documentText = editor.document.getText();
-    const transUnitRegex = /<trans-unit id="([^"]+)"[^>]*>([\s\S]*?)<\/trans-unit>/g;
-    let updateCount = 0;
-
-    const modifiedContent = documentText.replace(transUnitRegex, (match, id, content) => {
-        const noteRegex = new RegExp(`<note[^>]*from="Developer"[^>]*>[\\s\\S]*?${languagePrefix}=(?:"([^"]+)"|([^<]+))(?:"|</note>)`, 'i');
-        const targetRegex = /<target[^>]*>([\s\S]*?)<\/target>/;
-
-        const noteMatch = noteRegex.exec(content);
-        const targetMatch = targetRegex.exec(content);
-
-        const targetContent = targetMatch ? targetMatch[1].trim() : '';
-
-        // Only skip if target already has a valid translation (not empty, not NAB placeholders)
-        if (targetContent &&
-            targetContent !== '[NAB: NOT TRANSLATED]' &&
-            targetContent !== '[NAB: REVIEW]' &&
-            targetContent !== '') {
-            return match; // Skip if target already has a valid translation
-        }
-
-        if (noteMatch) {
-            const translation = (noteMatch[1] || noteMatch[2]).trim();
-
-            if (targetMatch) {
-                // Replace existing target with same indentation
-                const lines = content.split('\n');
-                const targetLineIndex = lines.findIndex(line => /<target>/.test(line));
-                if (targetLineIndex !== -1) {
-                    const targetIndentation = lines[targetLineIndex].match(/^(\s*)/)[1];
-                    const newTargetTag = `${targetIndentation}<target>${translation}</target>`;
-                    lines[targetLineIndex] = newTargetTag;
-                    updateCount++;
-                    return match.replace(content, lines.join('\n'));
-                }
-            } else {
-                // Insert new target after source with same indentation
-                const sourceLine = content.split('\n').find(line => /<source>/.test(line));
-                if (sourceLine) {
-                    const sourceIndentation = sourceLine.match(/^(\s*)/)[1];
-                    const targetTag = `${sourceIndentation}<target>${translation}</target>`;
-                    updateCount++;
-                    return match.replace(/<\/source>/, `</source>\n${targetTag}`);
-                }
-            }
-        }
-
-        return match;
-    });
-
-    if (documentText === modifiedContent) {
+    const documentText = document.getText();
+    const result = insertTranslationsFromComments(documentText, languagePrefix);
+    if (result.updateCount === 0) {
         vscode.window.showInformationMessage('No translations were updated.');
         return;
     }
 
     const edit = new vscode.WorkspaceEdit();
-    const fullRange = new vscode.Range(
-        editor.document.positionAt(0),
-        editor.document.positionAt(documentText.length)
-    );
-    edit.replace(editor.document.uri, fullRange, modifiedContent);
-
-    const success = await vscode.workspace.applyEdit(edit);
-    if (success) {
-        vscode.window.showInformationMessage(`Translations successfully updated. ${updateCount} element(s) were changed.`);
+    edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(documentText.length)), result.content);
+    if (await vscode.workspace.applyEdit(edit)) {
+        vscode.window.showInformationMessage(`Translations successfully updated. ${result.updateCount} element(s) were changed.`);
     } else {
         vscode.window.showErrorMessage('Failed to update translations.');
     }

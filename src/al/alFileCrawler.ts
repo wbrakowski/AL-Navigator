@@ -1,7 +1,4 @@
-import { TextLine, TextEditor, window, Range, Selection, TextDocument, TextEditorCursorStyle, Position } from 'vscode';
-import { ALKeywordHelper } from './alKeyWordHelper';
-import { ALFile } from './alFile';
-import * as vscode from 'vscode';
+import { TextLine, window, Range, Selection, Position } from 'vscode';
 import { CommandType } from './codeActions/commandType';
 import { ALVariableOrdering } from './alVariableOrdering';
 
@@ -220,53 +217,6 @@ export module ALFileCrawler {
         return endLineNo;
     }
 
-    export function findNextTextLineNo(text: string, findLastNo: boolean, startingFromBottom: boolean, startNo?: number, endNo?: number, excludesText?: string): number {
-        let editor = window.activeTextEditor;
-        if (!editor) {
-            return -1;
-        }
-        let currLineNo = startNo !== undefined ? startNo : editor.selection.active.line + 1;
-        let endLineNo = endNo !== undefined ? endNo : editor.document.lineCount;
-        let foundLineNo = -1;
-        let ignoreLine;
-        if (startingFromBottom) {
-            for (let i = currLineNo - 3; i > 0; i--) {
-                let currLine = editor.document.lineAt(i);
-                let currLineText = currLine.text.toUpperCase().trimLeft();
-                if (currLineText.includes(text)) {
-                    if (excludesText) {
-                        ignoreLine = currLineText.includes(excludesText);
-                    }
-                    if (!ignoreLine) {
-                        foundLineNo = i;
-                        if (!findLastNo) {
-                            return foundLineNo;
-                        }
-                    }
-                }
-            }
-
-        }
-        else {
-            for (let i = currLineNo; i < endLineNo; i++) {
-                let currLine = editor.document.lineAt(i);
-                let currLineText = currLine.text.toUpperCase().trimLeft();
-                if (currLineText.includes(text)) {
-                    if (excludesText) {
-                        ignoreLine = currLineText.includes(excludesText);
-                    }
-                    if (!ignoreLine) {
-                        foundLineNo = i;
-                        if (!findLastNo) {
-                            return foundLineNo;
-                        }
-                    }
-                }
-            }
-        }
-        return foundLineNo;
-    }
-
     //#endregion
     //#region text checking
 
@@ -464,7 +414,6 @@ export module ALFileCrawler {
 
         let varSectionStartLineNo: number;
         let varSectionEndLineNo: number;
-        let createVarSection: boolean = false;
 
         // Find the var section based on command type
         switch (cmdType) {
@@ -563,31 +512,6 @@ export module ALFileCrawler {
         }
 
         return insertLineNo;
-    }
-
-    export function findVariableInsertLine(cmdType: CommandType): number {
-        switch (cmdType) {
-            case CommandType.LocalVariable: {
-                var lineNo = ALFileCrawler.findLocalVarSectionEndLineNo(true) + 1;
-                break;
-            }
-            case CommandType.GlobalVariable: {
-                lineNo = ALFileCrawler.findGlobalVarSectionEndLineNo();
-                if (lineNo === -1) {
-                    lineNo = ALFileCrawler.findGlobalVarCreationPos();
-                }
-                break;
-            }
-            case CommandType.Parameter: {
-                lineNo = ALFileCrawler.findProcedureStartLineNo();
-                break;
-            }
-            default: {
-                lineNo = -1;
-                break;
-            }
-        }
-        return lineNo;
     }
 }
 

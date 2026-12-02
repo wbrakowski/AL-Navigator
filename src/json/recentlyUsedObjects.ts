@@ -52,15 +52,8 @@ export class RecentlyUsedObjectsManager {
         await this.context.globalState.update(RecentlyUsedObjectsManager.STORAGE_KEY, []);
     }
 
-    // Get formatted display string for recently used objects quick pick
-    formatRecentlyUsedObject(obj: RecentlyUsedObject): string {
-        const timeAgo = this.getTimeAgo(obj.lastUsed);
-        return `${obj.type} ${obj.id} - ${obj.name} (${timeAgo})`;
-    }
-
     // Calculate time ago string
-    private getTimeAgo(timestamp: number): string {
-        const now = Date.now();
+    getTimeAgo(timestamp: number, now: number = Date.now()): string {
         const diff = now - timestamp;
         const minutes = Math.floor(diff / 60000);
         const hours = Math.floor(diff / 3600000);

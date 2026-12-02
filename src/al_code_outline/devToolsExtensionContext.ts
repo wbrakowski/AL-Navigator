@@ -2,128 +2,79 @@
 
 import * as vscode from 'vscode';
 import { ObjectTypes } from '../al/objectTypes';
-import { StringFunctions } from '../additional/stringFunctions';
 import { ToolsSymbolInformationRequest } from './toolsSymbolInformationRequest';
-import { SymbolWithNameInformation } from './smbolWithNameInformation';
 import { ALDataTypes } from '../al/alDataTypes';
 
+/**
+ * Access to the API of the required extension AZ AL Dev Tools/AL Code Outline
+ */
 export class ALCodeOutlineExtension {
-    public alCodeOutlineExtensionObject: any;
-    private static alCodeOutlineExtensionObject: ALCodeOutlineExtension;
-    private alCodeOutlineExtension: any;
+    private static instance: ALCodeOutlineExtension;
+    private alCodeOutlineExtension: vscode.Extension<any>;
+
     private constructor(alCodeOutlineExtension: vscode.Extension<any>) {
         this.alCodeOutlineExtension = alCodeOutlineExtension;
     }
 
     public static async getInstance(): Promise<ALCodeOutlineExtension> {
-        if (this.alCodeOutlineExtensionObject == null) {
-            this.setInstance();
+        if (!this.instance) {
+            const vsCodeExtension = vscode.extensions.getExtension('andrzejzwierzchowski.al-code-outline');
+            if (!vsCodeExtension) {
+                throw new Error('AL Code Outline has to be installed.');
+            }
+            this.instance = new ALCodeOutlineExtension(vsCodeExtension);
         }
-        await this.alCodeOutlineExtensionObject.activate();
-        return this.alCodeOutlineExtensionObject;
-    }
-
-    private static setInstance() {
-        let vsCodeExtension = vscode.extensions.getExtension('andrzejzwierzchowski.al-code-outline');
-        if (vsCodeExtension == null) {
-            throw new Error('AL Code Outline has to be installed.');
+        if (!this.instance.alCodeOutlineExtension.isActive) {
+            await this.instance.alCodeOutlineExtension.activate();
         }
-        this.alCodeOutlineExtensionObject = new ALCodeOutlineExtension(vsCodeExtension as vscode.Extension<any>);
-    }
-
-    private async activate() {
-        if (!this.alCodeOutlineExtension.isActive) {
-            await this.alCodeOutlineExtension.activate();
-        }
+        return this.instance;
     }
 
     public getAPI() {
         return this.alCodeOutlineExtension.exports;
     }
 
-    public static isSymbolKindProcedureOrTrigger(kind: number): boolean {
-        return this.getProcedureOrTriggerKinds().includes(kind);
-    }
-    private static getProcedureOrTriggerKinds(): number[] {
-        let kinds: number[] = [];
-        kinds.push(236); //TriggerDeclaration
-        kinds.push(237); //EventTriggerDeclaration
-        kinds.push(238); //MethodDeclaration
-        kinds.push(239); //EventDeclaration
-        kinds.push(50001); //LocalMethodDeclaration
-        kinds.push(50037); //EventSubscriber
-        return kinds;
-    }
-
+    /**
+     * Returns the names of all objects of a type that are known to the AL project of the active editor
+     */
     public static async getObjectList(objectType: string): Promise<string[]> {
-        let azALDevTools = (await ALCodeOutlineExtension.getInstance()).getAPI();
-
-        let tsir = new ToolsSymbolInformationRequest(undefined, false);
-        let response;
+        const client = (await ALCodeOutlineExtension.getInstance()).getAPI().toolsLangServerClient;
+        const request = new ToolsSymbolInformationRequest(undefined, false);
+        let response: any;
 
         switch (objectType) {
             case ObjectTypes.table:
-                response = await azALDevTools.toolsLangServerClient.getTablesList(tsir);
+                response = await client.getTablesList(request);
                 break;
             case ObjectTypes.codeunit:
-                response = await azALDevTools.toolsLangServerClient.getCodeunitsList(tsir);
+                response = await client.getCodeunitsList(request);
                 break;
             case ObjectTypes.page:
-                response = await azALDevTools.toolsLangServerClient.getPagesList(tsir);
+                response = await client.getPagesList(request);
                 break;
             case ObjectTypes.report:
-                response = await azALDevTools.toolsLangServerClient.getReportsList(tsir);
+                response = await client.getReportsList(request);
                 break;
             case ObjectTypes.query:
-                response = await azALDevTools.toolsLangServerClient.getQueriesList(tsir);
+                response = await client.getQueriesList(request);
                 break;
             case ObjectTypes.xmlport:
-                response = await azALDevTools.toolsLangServerClient.getXmlPortsList(tsir);
+                response = await client.getXmlPortsList(request);
                 break;
             case ObjectTypes.enum:
-                response = await azALDevTools.toolsLangServerClient.getEnumsList(tsir);
-                break;
-            case ObjectTypes.controlAddIn:
-                // response = await azALDevTools.toolsLangServerClient.getControlAddInsList(tir);
+                response = await client.getEnumsList(request);
                 break;
             case ObjectTypes.interface:
-                response = await azALDevTools.toolsLangServerClient.getInterfacesList(tsir);
+                response = await client.getInterfacesList(request);
                 break;
         }
-        if (!response) {
-            return [];
-        }
 
-        let objectList: string[] = [];
-        if ((response) && (response.symbols)) {
-            for (let i = 0; i < response.symbols.length; i++) {
-                let name = response.symbols[i].name;
-                if (name)
-                    objectList.push(name);
-            }
-        }
-        return objectList;
-    }
-
-    public static async getReportList(): Promise<string[]> {
-        let reportList: string[] = [];
-        let azALDevTools = (await ALCodeOutlineExtension.getInstance()).getAPI();
-        let response = azALDevTools.toolsLangServerClient.getReportsList(new ToolsSymbolInformationRequest('', false));
-        if (response)
-            reportList = SymbolWithNameInformation.toNamesList(response.symbols);
-
-        if ((reportList) && (reportList.length > 0)) {
-            // this.sendMessage({
-            //     command : "setReports",
-            //     data : this._reportExtWizardData.reportList
-            // });
-        }
-        return reportList;
+        const symbols: { name?: string }[] = (response && response.symbols) || [];
+        return symbols.map(symbol => symbol.name).filter(name => !!name);
     }
 
     public static async getFirstSuggestedReportId(): Promise<number> {
-        let azALDevTools = (await ALCodeOutlineExtension.getInstance()).getAPI();
-        let objId = await azALDevTools.idReservationService.suggestObjectId(undefined, undefined, ALDataTypes.Report);
-        return objId;
+        const api = (await ALCodeOutlineExtension.getInstance()).getAPI();
+        return api.idReservationService.suggestObjectId(undefined, undefined, ALDataTypes.Report);
     }
 }

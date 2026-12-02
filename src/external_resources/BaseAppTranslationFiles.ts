@@ -1,6 +1,6 @@
 // Code copied from NAB AL Tools
 
-import { readdirSync } from "graceful-fs";
+import { mkdirSync, readdirSync } from "fs";
 import { resolve, basename } from "path";
 
 import { BlobContainer } from "./ExternalResources";
@@ -52,10 +52,19 @@ baseAppTranslationFiles.addBlob("sv-se.json");
  */
 export function localBaseAppTranslationFiles(): Map<string, string> {
   const files: Map<string, string> = new Map<string, string>();
-  readdirSync(__dirname)
+  readdirSync(baseAppTranslationFiles.exportPath)
     .filter((a) => a.match(languageCodeJsonRE))
     .forEach((file) => {
-      files.set(basename(file), resolve(__dirname, file));
+      files.set(basename(file), resolve(baseAppTranslationFiles.exportPath, file));
     });
   return files;
+}
+
+/**
+ * Sets the folder for the downloaded translation files.
+ * The folder of the extension itself is replaced with every update, so the files are kept elsewhere.
+ */
+export function setTranslationFilesFolder(folder: string): void {
+  mkdirSync(folder, { recursive: true });
+  baseAppTranslationFiles.exportPath = folder;
 }

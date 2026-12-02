@@ -1,67 +1,37 @@
 import * as fs from 'fs';
-import * as path from 'path';
-import { RdlcFileLocator } from './rdlcFileLocator';
+import { StringFunctions } from '../../additional/stringFunctions';
 
 export module variableSync {
-    export async function syncVariableRename(
-        alFilePath: string,
-        oldName: string,
-        newName: string
-    ): Promise<void> {
-        const alContent = fs.readFileSync(alFilePath, 'utf8');
-        const rdlcFilePaths = RdlcFileLocator.parseALFileForRDLCLayouts(alContent, alFilePath);
-
-        if (rdlcFilePaths.length === 0) {
-            throw new Error('No RDLCLayout properties or rendering layouts found in the AL file.');
-        }
-
-        for (const rdlcFilePath of rdlcFilePaths) {
-            const normalizedPath = path.normalize(rdlcFilePath);
-
-            if (!fs.existsSync(normalizedPath)) {
-                console.warn(`RDLC file not found: ${normalizedPath}`);
-                continue;
-            }
-
-            const rdlLines = fs.readFileSync(normalizedPath, 'utf8').split('\n'); // Read file line by line
-            const updatedLines = processRDLCLines(rdlLines, oldName, newName);
-
-            if (updatedLines) {
-                fs.writeFileSync(normalizedPath, updatedLines.join('\n'), 'utf8'); // Write back only modified content
-                console.log(`Updated RDLC file: ${normalizedPath}`);
-            } else {
-                console.log(`No changes required for RDLC file: ${normalizedPath}`);
-            }
-        }
+    /**
+     * Renames a dataset field in RDL content: the field definition, its data field and all Fields! references.
+     * The "<name>Format" field that Business Central adds for decimal columns is renamed along with it.
+     * Other fields that merely start with the same name are left untouched.
+     */
+    export function renameFieldInRdl(rdlContent: string, oldName: string, newName: string): string {
+        const name = StringFunctions.escapeRegExp(oldName);
+        return rdlContent
+            .replace(new RegExp(`(<Field\\s+Name=")${name}(Format)?(")`, 'g'), `$1${newName}$2$3`)
+            .replace(new RegExp(`(<DataField>)${name}(Format)?(</DataField>)`, 'g'), `$1${newName}$2$3`)
+            .replace(new RegExp(`(Fields!)${name}(Format)?(?![A-Za-z0-9_])`, 'g'), `$1${newName}$2`);
     }
 
-    function processRDLCLines(lines: string[], oldName: string, newName: string): string[] | null {
-        let updated = false;
-
-        const updatedLines = lines.map((line) => {
-            // Update fields in <Field Name="..."> or <DataField>...</DataField>
-            if (
-                line.includes(`Name="${oldName}"`) ||
-                line.includes(`<DataField>${oldName}</DataField>`) ||
-                line.includes(`Name="${oldName}Format"`) || // Check for Format fields
-                line.includes(`<DataField>${oldName}Format</DataField>`) // Check for Format fields
-            ) {
-                updated = true;
-                return line.replace(new RegExp(`${oldName}(Format)?`, 'g'), `${newName}$1`); // Replace oldName and Format
+    /**
+     * Renames a dataset field in the given RDLC layout files.
+     * @returns The layout files that were changed
+     */
+    export function renameFieldInRdlFiles(rdlcFilePaths: string[], oldName: string, newName: string): string[] {
+        const updatedFiles: string[] = [];
+        for (const rdlcFilePath of rdlcFilePaths) {
+            if (!fs.existsSync(rdlcFilePath)) {
+                continue;
             }
-
-            // Update references to Fields!oldName and Fields!oldNameFormat
-            if (line.includes(`Fields!${oldName}`) || line.includes(`Fields!${oldName}Format`)) {
-                updated = true;
-                return line.replace(
-                    new RegExp(`Fields!${oldName}(\\.Value|Format)?`, 'g'),
-                    `Fields!${newName}$1`
-                );
+            const rdlContent = fs.readFileSync(rdlcFilePath, 'utf8');
+            const updatedContent = renameFieldInRdl(rdlContent, oldName, newName);
+            if (updatedContent !== rdlContent) {
+                fs.writeFileSync(rdlcFilePath, updatedContent, 'utf8');
+                updatedFiles.push(rdlcFilePath);
             }
-
-            return line; // Return the line unchanged if no matches are found
-        });
-
-        return updated ? updatedLines : null; // Return updated lines only if changes were made
+        }
+        return updatedFiles;
     }
 }

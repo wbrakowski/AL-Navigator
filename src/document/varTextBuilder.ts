@@ -4,8 +4,6 @@ import { StringFunctions } from "../additional/stringFunctions";
 import { VarDeclaration } from "../al/alVarDeclaration";
 import { ALVariable } from "../al/alVariable";
 import { CommandType } from "../al/codeActions/commandType";
-import { ALFile } from "../al/alFile";
-import { clear } from "console";
 
 export module VarTextBuilder {
     let indentPart: string = "    ";

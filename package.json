@@ -1,8 +1,8 @@
 {
 	"name": "al-navigator",
 	"displayName": "AL Navigator",
-	"description": "Create variables and parameters like a pro. Automatically select/insert startup object IDs in your launch.json file. Effortlessly navigate through AL files with intuitive shortcuts. Translate fields on hover and streamline report copying – all in one powerful extension.",
-	"version": "0.9.10",
+	"description": "Create variables and parameters like a pro. Select the startup object in your launch.json with one click. Copy, analyze and fix reports including their layouts. Look up Microsoft translations on hover.",
+	"version": "1.0.0",
 	"publisher": "wbrakowski",
 	"license": "MIT",
 	"url": "https://github.com/wbrakowski/al-navigator",
@@ -50,30 +50,6 @@
 		],
 		"commands": [
 			{
-				"command": "extension.DataItem",
-				"title": "AL Navigator: Next DataItem (starting from top)"
-			},
-			{
-				"command": "extension.DataItemBottom",
-				"title": "AL Navigator: Next DataItem (starting from bottom)"
-			},
-			{
-				"command": "extension.Keys",
-				"title": "AL Navigator: Keys"
-			},
-			{
-				"command": "extension.Actions",
-				"title": "AL Navigator: Next Action"
-			},
-			{
-				"command": "extension.LastLocalVarLine",
-				"title": "AL Navigator: End of local variables"
-			},
-			{
-				"command": "extension.LastGlobalVarLine",
-				"title": "AL Navigator: End of global variables"
-			},
-			{
 				"command": "extension.ShowMSTranslation",
 				"title": "AL Navigator: Show Microsoft Translation (English -> Target Language)"
 			},
@@ -108,32 +84,6 @@
 			{
 				"command": "extension.renameALNavigator",
 				"title": "AL Navigator: Rename report dataitem column"
-			}
-		],
-		"keybindings": [
-			{
-				"command": "extension.DataItem",
-				"key": "ctrl+alt+d"
-			},
-			{
-				"command": "extension.DataItemBottom",
-				"key": "shift+alt+d"
-			},
-			{
-				"command": "extension.Keys",
-				"key": "ctrl+alt+k"
-			},
-			{
-				"command": "extension.Actions",
-				"key": "ctrl+alt+a"
-			},
-			{
-				"command": "extension.LastLocalVarLine",
-				"key": "ctrl+alt+l"
-			},
-			{
-				"command": "extension.LastGlobalVarLine",
-				"key": "ctrl+alt+g"
 			}
 		],
 		"configuration": [
@@ -192,7 +142,7 @@
 					"alNavigator.enableHoverProviders": {
 						"type": "boolean",
 						"default": false,
-						"description": "Enable Hover Providers (requires reload). AL Navigator shows the translations for the target language on hover for symbols (field names etc.)",
+						"description": "Show the Microsoft translation (target language) of names and texts on hover, e.g. field names and captions.",
 						"scope": "application"
 					},
 					"alNavigator.updateAllLaunchConfigurations": {
@@ -206,22 +156,17 @@
 						"default": false,
 						"description": "When enabled, automatically updates all launch.json files in the workspace without prompting for selection. When disabled, you can choose which launch.json files to update.",
 						"scope": "resource"
-					},
-					"alNavigator.enableTelemetry": {
-						"type": "boolean",
-						"default": true,
-						"description": "Enable anonymous telemetry to help improve AL Navigator. Collects usage statistics and error reports. No personal information or code is transmitted.",
-						"scope": "application"
 					}
 				}
 			}
 		]
 	},
 	"scripts": {
-		"vscode:prepublish": "npm run compile",
+		"vscode:prepublish": "npm run clean && npm run compile",
+		"clean": "node -e \"require('fs').rmSync('out', { recursive: true, force: true })\"",
 		"compile": "tsc -p ./",
 		"watch": "tsc -watch -p ./",
-		"pretest": "npm run compile",
+		"pretest": "npm run clean && npm run compile",
 		"test": "node ./out/test/runTest.js"
 	},
 	"devDependencies": {
@@ -229,12 +174,11 @@
 		"@types/mocha": "^10.0.0",
 		"@types/node": "^18.0.0",
 		"@types/vscode": "^1.83.0",
-		"@types/xml2js": "^0.4.14",
 		"@vscode/test-electron": "^2.5.2",
 		"@vscode/vsce": "^3.9.2",
 		"glob": "^8.1.0",
 		"mocha": "^10.8.2",
-		"tslint": "^5.12.1"
+		"typescript": "^4.9.5"
 	},
 	"extensionDependencies": [
 		"andrzejzwierzchowski.al-code-outline"
@@ -244,22 +188,10 @@
 		"serialize-javascript": "^7.1.0",
 		"js-yaml": "^4.3.2",
 		"@azure/msal-node": "^7.1.1",
-		"brace-expansion@^2.0.1": "^2.1.7",
-		"tslint": {
-			"js-yaml": "^3.15.2"
-		}
+		"brace-expansion@^2.0.1": "^2.1.7"
 	},
 	"dependencies": {
-		"-": "^0.0.1",
-		"@vscode/extension-telemetry": "^0.9.0",
 		"adm-zip": "^0.6.0",
-		"axios": "^1.15.0",
-		"entities": "^3.0.1",
-		"fs-extra": "^11.1.1",
-		"html": "^1.0.0",
-		"jsonc-parser": "^3.3.1",
-		"open": "^8.2.0",
-		"typescript": "^4.5.2",
-		"xml2js": "^0.6.2"
+		"jsonc-parser": "^3.3.1"
 	}
 }

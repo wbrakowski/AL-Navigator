@@ -6,14 +6,8 @@ import { VarTextBuilder } from '../../document/varTextBuilder';
 import { ObjectTypes } from '../objectTypes';
 import { ALVarHelper } from '../alVarHelper';
 import { ALFiles } from '../alFiles';
-import { ALDataTypes } from '../alDataTypes';
 import { StringFunctions } from '../../additional/stringFunctions';
-import { FileJumper } from '../../files/fileJumper';
-import { strict } from 'assert';
-import { Settings } from 'http2';
-import { abort } from 'process';
 import { CommandType } from './commandType';
-// import { Settings } from '../additional/Settings';
 
 
 export class ALAddVarOrParamCodeCommand extends ALCodeCommand {
@@ -28,9 +22,7 @@ export class ALAddVarOrParamCodeCommand extends ALCodeCommand {
         super(context, commandName);
         this._alFiles = alFiles;
         this.setAffixes();
-        vscode.workspace.onDidChangeConfiguration((change) => {
-            this.setAffixes();
-        });
+        context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(() => this.setAffixes()));
         this.cmdType = cmdType;
     }
 
@@ -197,14 +189,16 @@ export class ALAddVarOrParamCodeCommand extends ALCodeCommand {
                 case "Interface":
                 case "Codeunit":
                 case "ControlAddIn": {
-                    let objectType: ObjectTypes = selectedType === "Record" ? ObjectTypes.table : (<any>ObjectTypes)[selectedType.toLowerCase()];
+                    // The object types are the lower case type names. Test pages are created for pages.
+                    let objectType: ObjectTypes = selectedType === "Record" ? ObjectTypes.table
+                        : selectedType === "TestPage" ? ObjectTypes.page
+                            : selectedType.toLowerCase() as ObjectTypes;
                     let objectList: string[] = this._alFiles.getObjectList(objectType);
                     let selectedObject = await vscode.window.showQuickPick(objectList, {
                         canPickMany: false,
                         placeHolder: `Select ${selectedType}`
                     });
                     if (selectedObject) {
-                        let type: string = objectType === ObjectTypes.table ? "Record" : StringFunctions.titleCaseWord(objectType);
                         let name: string = selectedObject;
                         let suggestedVarNameLong = alVariable.isTemporary ? "Temp" + ALVarHelper.getLongVarName(selectedObject) : ALVarHelper.getLongVarName(selectedObject);
                         let suggestedVarNameShort = alVariable.isTemporary ? "Temp" + ALVarHelper.getShortVarName(selectedObject) : ALVarHelper.getShortVarName(selectedObject);

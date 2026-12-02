@@ -1,296 +1,211 @@
 # AL Navigator
 
-**Simplify your AL development workflow:**  
-Create variables and parameters like a pro. Automatically select/insert startup object IDs in your launch.json file. Effortlessly navigate through AL files with intuitive shortcuts. Translate fields on hover and streamline report copying – all in one powerful extension.
+**Simplify your AL development workflow in Visual Studio Code:**
+create variables and parameters with a quick fix, switch the startup object of your launch.json with one click, copy, analyze and fix reports including their layouts, and look up Microsoft translations.
 
-[![This extension is written in TypeScript](https://img.shields.io/github/languages/top/wbrakowski/al-navigator)](https://www.typescriptlang.org/)  
-[![Number of installs](https://img.shields.io/visual-studio-marketplace/i/wbrakowski.al-navigator)](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator)  
-[![Share the love!](https://img.shields.io/visual-studio-marketplace/stars/wbrakowski.al-navigator)](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator&ssr=false#review-details)  
-[![Last Visual Studio Code Marketplace update](https://img.shields.io/visual-studio-marketplace/last-updated/wbrakowski.al-navigator)](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator&ssr=false#version-history)  
-
----
-
-## 🚀 Features
-
-### 🔥 New: Smart Variable Ordering
-Variables are now automatically inserted in the correct position according to **Microsoft's AL Language specification**:
-
-**Automatic Type-Based Sorting:**
-- Complex object types are listed first: Record, Report, Codeunit, XmlPort, Page, Query
-- System types follow: Notification, BigText, DateFormula, RecordId, RecordRef, FieldRef, FilterPageBuilder
-- Simple types (Integer, Text, Boolean, etc.) appear after sorted types
-- Maintains clean, standards-compliant code structure
-
-**Key Benefits:**
-- 📋 **Standards Compliance**: Follows Microsoft's official AL coding guidelines
-- 🎯 **Better Readability**: Variables grouped by type are easier to scan and understand
-- ✨ **Zero Effort**: Automatic sorting - no manual reorganization needed
-- 🔧 **Works Everywhere**: Applies to both global and local variable sections
-
-**Example:**
-When you add an `Integer` variable to a section that already contains a `Record`, the Integer is correctly placed after the Record, not at the end of all variables. This ensures your code always follows AL best practices.
+[![This extension is written in TypeScript](https://img.shields.io/github/languages/top/wbrakowski/al-navigator)](https://www.typescriptlang.org/)
+[![Number of installs](https://img.shields.io/visual-studio-marketplace/i/wbrakowski.al-navigator)](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator)
+[![Share the love!](https://img.shields.io/visual-studio-marketplace/stars/wbrakowski.al-navigator)](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator&ssr=false#review-details)
+[![Last Visual Studio Code Marketplace update](https://img.shields.io/visual-studio-marketplace/last-updated/wbrakowski.al-navigator)](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator&ssr=false#version-history)
 
 ---
 
-### 🔥 New: Analyze and Optimize Reports
-Analyze and optimize your reports and report extensions from both AL and RDL/RDLC files with a unified, intelligent analyzer:
+## Features
 
-**One command, multiple analyses:**
-- **📊 Analyze All**: Run all checks at once for a comprehensive report health check
-- **🔤 Font Analysis**: Find non-Segoe UI fonts (intelligently preserves barcode fonts)
-- **⚠️ Expression Analysis**: Detect irregular RDL expressions (e.g., `Code.GetData` without parameters)
-- **🗃️ Dataset Analysis**: 
-  - Find unused columns in AL dataset (not used in layout)
-  - Identify missing fields (referenced in layout but not defined in AL)
-  - View complete usage statistics
+| Area                    | What you get                                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Variables**           | [Create local variables, global variables and parameters](#create-variables-and-parameters) with a quick fix.  |
+| **Startup object**      | [Select the startup object](#select-the-startup-object) of your launch.json from the status bar.               |
+| **Reports**             | [Copy reports including their layouts](#copy-reports-including-layout), [analyze and fix layouts](#analyze-and-optimize-reports), [rename columns](#rename-report-columns) in AL and RDLC at once. |
+| **Translations**        | [Microsoft translations on hover and on demand](#microsoft-translations), [translations from comments into XLF files](#insert-translations-into-xlf-files). |
 
-**Smart File Detection:**
-- Run from **AL report files and report extensions**: Automatically finds and analyzes associated layout files
-- Run from **RDL/RDLC files**: Automatically locates corresponding AL file for dataset analysis
-- Handles reports with multiple layout files
-- For **report extensions**: Checks the base report to determine if it's processing-only
-
-**Auto-Fix Capabilities:**
-- Fix fonts with one click (replace with Segoe UI)
-- Correct irregular expressions automatically
-- Remove unused variables from AL dataset
-- Multi-select which fixes to apply
-
-**Processing-Only Report Detection:**
-- Automatically detects processing-only reports (reports without visual layouts)
-- For report extensions, checks the base report to determine processing-only status
-- Shows informative message when layout analysis is not available
-
-Example Workflow:
-1. Open an AL report file, report extension, or RDL/RDLC layout file
-2. Run command: `AL Navigator: Analyze and Optimize Report`
-3. Select analysis type (All, Fonts, Expressions, or Dataset)
-4. Review detailed results in the output panel
-5. Choose which issues to auto-fix
+> **Upgrading from 0.9.x?** Version 1.0.0 removed the navigation shortcuts (Next DataItem, Keys, Next Action, End of local/global variables) and the collection of usage data. See the [changelog](CHANGELOG.md) for all changes.
 
 ---
 
-### 🔥 New: Select Startup Object with Status Bar & Recently Used
-Instantly switch startup objects with a single click from the status bar!
+### Create Variables and Parameters
 
-**Status Bar Button:**
-- **🚀 Rocket icon** shows your current startup object with name (e.g., "🚀 Page 9305: Sales Order List")
-- Click to open the unified startup object selection
-- Displays full object information: type, ID, and name
-- Object name is cached in launch.json for fast loading
-- Automatically updates after switching
+Use a variable that does not exist yet, press **Ctrl + .** on the error AL0118 and choose one of the quick fixes:
 
-**Selection Options (in one unified command):**
-1. **📄 Current Object**: Instantly use the currently open Page or Report
-   - Only shown when a Page or Report is currently active
-   - No searching needed - just one click
+- `Add local variable ... (AL Navigator)`
+- `Add global variable ... (AL Navigator)`
+- `Add parameter ... (AL Navigator)`
 
-2. **📜 Recently Used** *(New!)*: Your 10 most recently used startup objects
-   - Sorted by most recent first
-   - Shows time ago (e.g., "5m ago", "2h ago", "3d ago")
-   - Perfect for switching between objects you're actively developing
-   - Automatically tracked with every selection
+AL Navigator detects the type from the name. If it cannot, you select the type from a list.
 
-3. **⭐ Popular Objects**: Quick access to 35 commonly used Business Central pages
-   - **Sales**: Quote, Order, Invoice, Credit Memo (Lists & Cards), Customer List/Card
-   - **Purchase**: Quote, Order, Invoice, Credit Memo (Lists & Cards), Vendor List/Card  
-   - **Inventory**: Item List/Card
-   - **Finance**: G/L Entries, General Journal, Chart of Accounts
-   - **Administration**: Company Information, User Setup, Job Queue Entries
+Local variables:
+![Create local variables](resources/ALNavigator1.gif)
 
-4. **📋 All Objects**: Browse all pages and reports from your workspace and .app files
-   - **Smart filtering**: Excludes previous versions of your own app from the list
-   - **Duplicate handling**: Shows only the latest version when multiple versions of the same dependency app exist
-   - **Cleaner selection**: Significantly improved readability for multi-app workspaces
+Global variables:
+![Create global variables](resources/ALNavigator2.gif)
 
-**Multi-Launch.json Support:**
-- When your workspace contains multiple launch.json files (e.g., in different folders), you can:
-  - Select which launch.json files to update
-  - Or enable the setting `alNavigator.updateAllLaunchJsons` to automatically update all files without prompting
+Parameters:
+![Create parameters](resources/ALNavigator3.gif)
 
-**Multi-Configuration Support:**
-- When your launch.json has multiple configurations (e.g., for different containers), you can:
-  - Select which specific configurations to update with a unified multi-select dialog
-  - All configurations from all selected launch.json files are shown together with clear file path indicators
-  - Or enable the setting `alNavigator.updateAllLaunchConfigurations` (default: true) to automatically update all configurations without prompting
+New variables are inserted at the position that Microsoft's AL guidelines ask for: Record, Report, Codeunit, XmlPort, Page, Query, Notification, BigText, DateFormula, RecordId, RecordRef, FieldRef and FilterPageBuilder first and in this order, all other types after them. Variables of the same type are sorted by name.
 
-**Configuration Settings:**
-- `alNavigator.updateAllLaunchJsons` (default: false) - Automatically update all launch.json files without prompting
-- `alNavigator.updateAllLaunchConfigurations` (default: true) - Automatically update all configurations within selected launch.json files
+#### Tips
 
-**Additional Features:**
-- Persistent tracking across VS Code sessions
-- Comprehensive logging to AL Navigator output channel for troubleshooting
-- Improved workflow: Select object first, then launch.json files, then configurations
-- Finds launch.json in nested folder structures
-- Status bar updates automatically after switching
-
-**Example Workflows:**
-1. **Ultra-Quick**: Click 🚀 → "Recently Used" → Select → Done!
-2. **Current Object**: Open a Page/Report → Click 🚀 → "Current Object" → Done!
-3. **Multi-File**: Click 🚀 → Select object → Choose which launch.json files → Select configurations
-4. **Full Auto**: Enable both settings → Click 🚀 → Select object → Done! (All files and configs updated automatically)
-5. **Command Palette**: `AL Navigator: Select Startup Object ID` → Choose source → Select
+| Tip                                                                                                                                                                                                      | Example                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Use the object name without special characters, following Microsoft's [naming conventions](https://learn.microsoft.com/dynamics365/business-central/dev-itpro/compliance/apptest-bestpracticesforalcode#variable-and-field-naming). | `SalesHeader` becomes `Record "Sales Header"`.                                                                      |
+| Use the prefix **Temp** for temporary records.                                                                                                                                                           | `TempItem` becomes `Record Item temporary`.                                                                         |
+| Use Microsoft's suggested abbreviations.                                                                                                                                                                 | `GLSetup` becomes `Record "General Ledger Setup"`, `Cust` becomes `Record Customer`.                                |
+| Common names get their type without an object.                                                                                                                                                           | `PostingDate` becomes `Date`, `CustomerNo` becomes `Code[20]`, `IsHandled` becomes `Boolean`.                       |
+| Type a placeholder and pick the suggested name.                                                                                                                                                          | Type `x`, select the record "Sales Line" and the name `SalesLine`: the placeholder is replaced as well.             |
+| Let AL Navigator ignore your prefix or suffix.                                                                                                                                                           | With `"alNavigator.ignoreALPrefix": "EX"` the table "EX Test Table" is suggested as `TestTable`.                    |
 
 ---
 
-### ⚡ Shortcuts for Quick Navigation
-Save time with keyboard shortcuts for essential navigation commands:
+### Select the Startup Object
 
-| Shortcut        | Command Name                                       | Description                                              |
-| --------------- | -------------------------------------------------- | -------------------------------------------------------- |
-| **Ctrl+Alt+g**  | AL Navigator: End of global variables              | Moves cursor to the end of your global variables.        |
-| **Ctrl+Alt+l**  | AL Navigator: End of local variables               | Moves cursor to the end of your local variables.         |
-| **Ctrl+Alt+k**  | AL Navigator: Keys                                 | Moves cursor to the keys in your .al table file.         |
-| **Ctrl+Alt+a**  | AL Navigator: Next Action                          | Moves cursor to next action in a page .al file.          |
-| **Ctrl+Alt+d**  | AL Navigator: Next DataItem (starting from top)    | Moves cursor through data items in your .al report file. |
-| **Shift+Alt+d** | AL Navigator: Next DataItem (starting from bottom) | Moves cursor through data items in your .al report file. |
+The status bar shows the current startup object, for example `Page 9305: Sales Order List`. Click it (or run `AL Navigator: Select Startup Object ID in launch.json`) to choose a new one:
 
-### Rename Columns (Variables) in AL and RDLC Files
-Effortlessly rename column variables in your AL report files and synchronize changes in associated RDLC files:
+1. **Current Object**: the page or report in the active editor.
+2. **Recently Used Objects**: your last 10 startup objects with the time of their last use.
+3. **Popular Objects**: 30 commonly used Business Central pages (sales, purchase, inventory, finance, setup).
+4. **All Objects**: all pages and reports of your workspace and of the .app files in your package cache. Names are shown with their translation where one is available, for example `Customer List / Debitoren`. Older versions of an app and your own app's package are left out.
 
-- Renames columns (variables) both in the AL file and their corresponding definitions in the RDLC file.
-- Ensures consistency across `Field Name` and `DataField` in RDLC datasets.
+After that you choose what to update:
 
-Example Workflow:
-1. Place your cursor on a variable inside a `column` definition within a `dataitem` block in a report.
-2. Trigger the rename functionality via the Command Palette (`AL Navigator: Rename report dataitem column`).
-3. Watch as the variable is renamed in both the AL file and the associated RDLC file.
+- **launch.json files**: with several launch.json files in the workspace you select one or all of them. Enable `alNavigator.updateAllLaunchJsons` to always update all of them.
+- **Configurations**: you select the configurations to update in one list. Enable `alNavigator.updateAllLaunchConfigurations` to always update all of them.
+
+Comments and the formatting of your launch.json are preserved. Only `startupObjectId` and `startupObjectType` are written.
+
+The object list is cached per workspace and refreshed when .app files or .al files change. If it ever looks outdated, run `AL Navigator: Clear Object Cache`.
 
 ---
 
-### Insert Translations into XLIFF Files
-Effortlessly insert translations directly into XLIFF files:  
-- Automatically matches translation values with `note` tags.  
-- Updates the `target` element for the corresponding `source` only if the translation exists.  
-- Supports **10 common Business Central languages**.  
+### Copy Reports Including Layout
 
-This feature helps you maintain consistency across multilingual projects without altering the structure of your XLIFF documents.
+Run `AL Navigator: Create a new report` and choose:
 
----
+- **Copy report including layout**: copies the report and all of its layouts (RDLC, Word, Excel) from an app package into your workspace. The copy gets a new object ID and name, a comment that names the original report, and layout properties that point to the copied files.
+- **Create report extension including layout**: creates a report extension for the selected report with copies of its RDLC and Word layout.
 
-### 🌐 Hover Translations
-Translate field names and table names effortlessly:  
-- **Hover over symbols** (field names, table names, etc.) to see translations.  
-- Switch between English ↔ Target Language with a click.  
+How it works:
 
-![Show Translation On Hover](resources/ShowTranslationOnHover.gif)  
-![Show Target Translation](resources/ShowTargetTranslation.gif)  
-![Show English Translation](resources/ShowEnglishTranslation.gif)  
+- The report list shows all reports of the .app files in your package cache, with translated names where available. Only apps that include their source code can be offered.
+- If your workspace has several folders with reports or layouts, you select the target folders. For report extensions, folders named `reportextension` or `reportextensions` are preferred.
+- Processing-only reports are copied without layouts.
+- Existing files are never overwritten.
+
+![Copy reports including layout](resources/createNewReport.gif)
+![Create report extension including layout](resources/createNewReportExtension.gif)
 
 ---
 
-### 📑 Copy Reports Including Layout
-Duplicate reports and layouts in seconds:  
-- Copy an entire report, including its layout.  
-- Create report extensions with layouts pre-integrated.  
-- **🔥 New:** Intelligent folder detection - automatically finds and offers `reportextension` folders when creating report extensions
-- **🔥 New:** Support for processing-only reports - successfully copy reports without layout files (e.g., batch processing reports)
-- Works with both layout-based reports and processing-only reports
+### Analyze and Optimize Reports
 
-![Copy reports including layout](resources/createNewReport.gif)  
-![Create report extension including layout](resources/createNewReportExtension.gif)  
+Open a report, a report extension or an RDL/RDLC layout and run `AL Navigator: Analyze and Optimize Report`. Choose one analysis or all of them:
 
----
+| Analysis        | Finds                                                                                                                                   | Fix                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| **Fonts**       | Fonts other than Segoe UI and text styles without a font (they fall back to Arial). Barcode fonts are left alone.                         | Sets Segoe UI.                                                  |
+| **Expressions** | Irregular RDL expressions such as `Code.GetData` without parameters or `Fields!Name` without `.Value`.                                  | Corrects the expression.                                        |
+| **Dataset**     | Columns of the AL dataset that the layout does not use, and fields that the layout uses but AL does not define.                         | Removes unused columns from AL, adds missing columns to AL.     |
 
-### 🤖 Intelligent Variable and Parameter Creation
-Add variables and parameters with a few keystrokes:  
-- **Ctrl + .** triggers a quick fix lamp for AL0118 errors.  
-- Automatically generate local/global variables or parameters with suggested names.
+The results are listed in the output panel **Report Analysis**. With **Fix Issues** you select which fixes to apply. The changed files are saved.
 
-#### Examples:
-- Create **local variables**:  
-  ![Create Variables 1](resources/ALNavigator1.gif)  
+Good to know:
 
-- Create **global variables**:  
-  ![Create Variables 2](resources/ALNavigator2.gif)  
-
-- Create **parameters**:  
-  ![Create Variables 3](resources/ALNavigator3.gif)  
-
-#### 💡 Tips for Using This Feature
-| Tip                                                                                                                                                                                                                      | Example                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Variables are **automatically sorted** by type according to AL Language specification (Record, Report, Codeunit, etc. first, then simple types).                                                                         | A new Integer variable is placed after Records but before the end of the var section.                                                   |
-| Use Microsoft’s [naming conventions](https://docs.microsoft.com/en-us/dynamics365/business-central/dev-itpro/compliance/apptest-bestpracticesforalcode#variable-and-field-naming "naming conventions") for object names. | "Vendor" is recognized as Record "Vendor".                                                                                              |
-| Use the **Temp** prefix to create temporary record variables.                                                                                                                                                            | "TempItem" is recognized as a temporary Record "Item".                                                                                  |
-| Use [Microsoft's suggested abbreviations](https://community.dynamics.com/nav/w/designpatterns/162/suggested-abbreviations "Microsoft's suggested abbreviations").                                                        | "GLSetup" is recognized as Record "General Ledger Setup".                                                                               |
-| Replace placeholders like "x" with automatically generated variable names.                                                                                                                                               | Replace "x" with "SalesLine" when "Sales Line" is the selected record.                                                                  |
-| Customize ignored prefixes and suffixes for variable names in settings.                                                                                                                                                  | Set `"alNavigator.ignoreALPrefix": "EX"`. For a table named "EX Test Table," the variable "TestTable" will be automatically recognized. |
+- From an AL file, the layout is found through `RDLCLayout` or the RDLC layouts of the `rendering` section. With several layouts you select one.
+- From a layout file, the report that refers to this layout is found automatically. Without it, the dataset analysis is not offered.
+- For report extensions the columns of the base report are taken into account. Only the columns of the extension itself are reported as unused.
+- Added columns use their own name as source. Replace it with the right source expression.
+- Processing-only reports have no layout and cannot be analyzed.
 
 ---
 
-## 📜 Full Functionality List
+### Rename Report Columns
 
-| **Command**                                                                           | **Description**                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **AL Navigator: Analyze and Optimize Report**                                         | Comprehensive report and report extension analysis: fonts, expressions, and dataset variables (works from both AL and RDL/RDLC files, with processing-only report detection).                             |
-| **AL Navigator: Insert translation from comment into xlf file**                       | Inserts the comment with the translation in the `target` elements in XLIFF files.                                                                                                                         |
-| **AL Navigator: Select Startup Object ID in launch.json** *(Enhanced!)*               | 🚀 Status bar button + unified selection with multi-launch.json and multi-configuration support. Recently Used, Popular Objects & All Objects with smart filtering. Comprehensive settings for automation. |
-| **AL Navigator: Rename report dataitem column**                                       | Rename variables in AL files and their corresponding RDLC files.                                                                                                                                          |
-| **AL Navigator: Next DataItem (starting from top)**                                   | Navigate to the next `DataItem` in your AL report file, starting from the top.                                                                                                                            |
-| **AL Navigator: Next DataItem (starting from bottom)**                                | Navigate to the next `DataItem` in your AL report file, starting from the bottom.                                                                                                                         |
-| **AL Navigator: Keys**                                                                | Quickly move to the keys section in your `.al` table file.                                                                                                                                                |
-| **AL Navigator: Next Action**                                                         | Navigate to the next action in your AL page file.                                                                                                                                                         |
-| **AL Navigator: End of local variables**                                              | Jump directly to the end of the local variables section in your file.                                                                                                                                     |
-| **AL Navigator: End of global variables**                                             | Jump directly to the end of the global variables section in your file.                                                                                                                                    |
-| **AL Navigator: Show Microsoft Translation (English -> Target Language)**             | Display the translation of a field or symbol from English to the target language.                                                                                                                         |
-| **AL Navigator: Show Microsoft Translation (Target Language -> English)**             | Display the translation of a field or symbol from the target language to English.                                                                                                                         |
-| **AL Navigator: Show translation and copy to clipboard (English -> Target Language)** | Display the translation and copy it directly to your clipboard.                                                                                                                                           |
-| **AL Navigator: Create a new report**                                                 | Easily create new reports, including layouts and necessary definitions.                                                                                                                                   |
+Rename a dataset column in the AL report and in all of its RDLC layouts in one step:
+
+1. Place the cursor in the line of a `column(...)` inside a dataitem.
+2. Run `AL Navigator: Rename report dataitem column` and enter the new name.
+
+The column is renamed in AL. In the layouts the field definition, its data field, all `Fields!Name` references and the automatically generated `NameFormat` field are renamed.
 
 ---
 
-## ⚙️ Settings
+### Microsoft Translations
 
-### AL Navigator Settings
-| Setting                                     | Description                                                                                                                                                            |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `alNavigator.ignoreALPrefix`                | Removes prefixes from suggested variable names.                                                                                                                        |
-| `alNavigator.ignoreALSuffix`                | Removes suffixes from suggested variable names.                                                                                                                        |
-| `alNavigator.translationTargetLanguage`     | Defines the target language for hover translation display and translation commands (not used for startup object translations).                                         |
-| `alNavigator.maxNoOfShownTranslations`      | Sets the maximum number of translations displayed.                                                                                                                     |
-| `alNavigator.enableHoverProviders`          | Enables hover translations for target languages on symbols (field names, etc.). Requires a reload.                                                                     |
-| `alNavigator.updateAllLaunchConfigurations` | When enabled, updates all configurations in launch.json without prompting. When disabled (default), select which ones to update.                                       |
-| `alNavigator.updateAllLaunchJsons`          | When enabled, automatically updates all launch.json files in the workspace. When disabled (default), prompts for file selection.                                       |
-| `alNavigator.enableTelemetry`               | Enable anonymous telemetry to help improve AL Navigator. Collects usage statistics and error reports (default: enabled). Respects VS Code's global telemetry settings. |
-| `alNavigator.enableTelemetry`               | Enable anonymous telemetry to help improve AL Navigator. Collects usage statistics and error reports. **Default: enabled**                                             |
+See how Microsoft translated a term in the Base App:
 
-**Privacy Notice:** Telemetry data is completely anonymous and includes only:
-- Extension version, VS Code version, and platform (Windows/Mac/Linux)
-- Command usage statistics (which features are used and how often)
-- Performance metrics (execution times)
-- Error reports (to help identify and fix bugs)
-- **No personal information, code, file paths, or project details are transmitted**
+- **On hover**: enable `alNavigator.enableHoverProviders` and hover over a name or a text, for example a field name or a caption. This also works in the source of other apps (`.dal` files).
+- `AL Navigator: Show Microsoft Translation (English -> Target Language)`
+- `AL Navigator: Show Microsoft Translation (Target Language -> English)`
+- `AL Navigator: Show translation and copy to clipboard (English -> Target Language)`
 
-Users can opt-out at any time by setting `alNavigator.enableTelemetry` to `false`.
+The commands start with the word at the cursor. The target language is set with `alNavigator.translationTargetLanguage`, the number of results with `alNavigator.maxNoOfShownTranslations`. The translation file of your language is downloaded once on first use.
 
-### AL Language Settings (for custom .alpackages folder)
-AL Navigator fully supports the AL Language extension's custom package cache path configuration:
+![Show Translation On Hover](resources/ShowTranslationOnHover.gif)
+![Show Target Translation](resources/ShowTargetTranslation.gif)
+![Show English Translation](resources/ShowEnglishTranslation.gif)
 
-| Setting               | Description                                                                                                        | Example                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `al.packageCachePath` | Specifies custom paths for .alpackages folder(s). Supports absolute paths, relative paths, and multiple locations. | `["./.alternativePackages"]` or `["C:\\SharedPackages\\BC"]` |
+---
 
-**Usage Example:**
+### Insert Translations into XLF Files
+
+If you write translations into the comments of your captions and labels, for example
+
+```al
+Caption = 'Customer', Comment = 'DEU="Debitor",FRA="Client"';
+```
+
+open the XLF file of a language (for example `MyApp.de-DE.xlf`) and run `AL Navigator: Insert translation from comment into xlf file`. The translation for the language of the file is written into the `target` element of every unit that is not translated yet. Existing translations are kept.
+
+Supported comment prefixes: DEU, ENU, FRA, ESP (or ESN), ESM, ITA, NLD, NLB, DAN, SVE, NOR, FIN, CSY and ISL.
+
+---
+
+## Commands
+
+| Command                                                                               | Description                                                                                      |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| **AL Navigator: Select Startup Object ID in launch.json**                             | Select the startup object and write it to your launch.json files. Also available in the status bar. |
+| **AL Navigator: Clear Object Cache**                                                  | Discard the cached object list of the startup object selection.                                  |
+| **AL Navigator: Create a new report**                                                 | Copy a report including its layouts or create a report extension for it.                         |
+| **AL Navigator: Analyze and Optimize Report**                                         | Analyze fonts, expressions and the dataset of a report and fix the issues.                       |
+| **AL Navigator: Rename report dataitem column**                                       | Rename a dataset column in the AL report and its RDLC layouts.                                   |
+| **AL Navigator: Show Microsoft Translation (English -> Target Language)**             | Show the Microsoft translation of an English text.                                               |
+| **AL Navigator: Show Microsoft Translation (Target Language -> English)**             | Show the English text of a Microsoft translation.                                                |
+| **AL Navigator: Show translation and copy to clipboard (English -> Target Language)** | Show the Microsoft translation and copy it to the clipboard.                                     |
+| **AL Navigator: Insert translation from comment into xlf file**                       | Write the translations from developer comments into the targets of an XLF file.                  |
+
+The quick fixes for variables and parameters appear in the light bulb menu (**Ctrl + .**) on the error AL0118.
+
+---
+
+## Settings
+
+| Setting                                     | Default | Description                                                                                                  |
+| ------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `alNavigator.ignoreALPrefix`                | (empty) | Prefix that is removed from suggested variable names.                                                        |
+| `alNavigator.ignoreALSuffix`                | (empty) | Suffix that is removed from suggested variable names.                                                        |
+| `alNavigator.translationTargetLanguage`     | `de-de` | Target language of the Microsoft translations (hover and commands).                                          |
+| `alNavigator.maxNoOfShownTranslations`      | `1`     | Maximum number of translations that are shown.                                                               |
+| `alNavigator.enableHoverProviders`          | `false` | Show the Microsoft translation of names and texts on hover.                                                     |
+| `alNavigator.updateAllLaunchJsons`          | `false` | Update all launch.json files of the workspace without asking which ones.                                     |
+| `alNavigator.updateAllLaunchConfigurations` | `false` | Update all configurations of a launch.json without asking which ones.                                        |
+
+### Custom package cache folder
+
+AL Navigator reads .app files from the folder that the AL Language extension uses. If you set `al.packageCachePath`, the first existing path of the list is used, otherwise the `.alpackages` folder of the workspace:
+
 ```json
 {
   "al.packageCachePath": [
     "./.alternativePackages",
-    "C:\\SharedPackages\\BC",
-    "../../../CommonPackages/.alpackages"
+    "C:\\SharedPackages\\BC"
   ]
 }
 ```
 
-The extension will use the first path that exists. This is particularly useful for:
-- Shared network locations for .app files
-- Centralized package repositories
-- Multi-workspace setups with shared dependencies
-
 ---
 
-## 📋 Requirements
+## Requirements
 
 | Extension                           |                                                                                                                                                                                                                            |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -299,56 +214,28 @@ The extension will use the first path that exists. This is particularly useful f
 
 ---
 
-## � Privacy & Telemetry
+## Privacy
 
-AL Navigator collects **anonymous usage statistics** to help improve the extension. This is completely optional and can be disabled.
-
-### What is collected?
-- ✅ Extension version and VS Code version
-- ✅ Command usage (which features are used)
-- ✅ Performance metrics (execution times)
-- ✅ Error reports (to fix bugs faster)
-- ✅ Platform information (Windows/Mac/Linux)
-
-### What is NOT collected?
-- ❌ No personal information (names, emails, etc.)
-- ❌ No code or file contents
-- ❌ No file paths or project names
-- ❌ No workspace information
-
-### Smart Sampling
-To minimize data volume and costs:
-- Only **10% of successful commands** are tracked
-- **100% of errors** are tracked (to improve stability)
-- Total data sent is minimal
-
-### How to disable?
-Set `"alNavigator.enableTelemetry": false` in your settings.
-
-**Note:** AL Navigator also respects VS Code's global telemetry setting (`telemetry.telemetryLevel`).
-
-### Security
-The telemetry instrumentation key is public in the source code (following VS Code extension best practices). It is protected by:
-- Daily data volume cap (100 MB/day)
-- Rate limiting by Azure Application Insights
-- Smart sampling (only 10% of successful commands tracked)
-- Read-only access (key can only send data, not read it)
+AL Navigator does not collect or send any usage data. The only network access is the one-time download of the Microsoft translation file for your target language when you use the translation features.
 
 ---
 
-## �💖 Thanks to
-- **David Feldhoff** for his contributions and feedback.  
+## Thanks to
+
+- **David Feldhoff** for his contributions and feedback.
 - **Andrzej Zwierzchowski** for providing an awesome API in the AZ AL Dev Tools/AL Code Outline extension.
 
 ---
 
-## 🔗 Resources
+## Resources
 
-- [GitHub Repository](https://github.com/wbrakowski/AL-Navigator)  
-- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator)  
-- [Detailed Blog Documentation](https://navinsights.net/category/al-navigator/)  
+- [GitHub Repository](https://github.com/wbrakowski/AL-Navigator)
+- [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=wbrakowski.al-navigator)
+- [Blog posts about AL Navigator](https://wbrakowski.github.io/category/al-navigator/)
+- [Changelog](CHANGELOG.md)
 
 ---
 
-## 📸 Picture Attribution
+## Picture Attribution
+
 [Alpaca Icon](https://vectorified.com/alpaca-icon)
