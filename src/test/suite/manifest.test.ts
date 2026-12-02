@@ -14,6 +14,7 @@ const REMOVED_COMMANDS = [
 
 suite('Extension manifest', () => {
     const contributedCommands: { command: string; title: string }[] = manifest.contributes.commands;
+    const contributedTools: any[] = manifest.contributes.languageModelTools;
     const settings: string[] = Object.keys(manifest.contributes.configuration[0].properties);
 
     test('every contributed command is registered in extension.ts and the other way round', () => {
@@ -25,6 +26,24 @@ suite('Extension manifest', () => {
     test('command titles start with the name of the extension', () => {
         for (const command of contributedCommands) {
             assert.ok(command.title.startsWith('AL Navigator: '), command.title);
+        }
+    });
+
+    test('every contributed agent tool is implemented in reportTools.ts and the other way round', () => {
+        const toolsSource = fs.readFileSync(path.join(extensionRoot, 'out', 'report', 'reportTools.js'), 'utf8');
+        const implementedTools = Array.from(new Set(toolsSource.match(/'alnavigator_[a-z_]+'/g))).map(tool => tool.replace(/'/g, '')).sort();
+        assert.deepStrictEqual(implementedTools, contributedTools.map(tool => tool.name).sort());
+    });
+
+    test('agent tools describe themselves for the model and the user, and the README lists them', () => {
+        for (const tool of contributedTools) {
+            assert.ok(tool.modelDescription.length > 100, `${tool.name} needs a description that tells the model when to use it`);
+            assert.ok(tool.userDescription && tool.displayName, tool.name);
+            assert.strictEqual(tool.inputSchema.type, 'object', tool.name);
+            for (const required of tool.inputSchema.required) {
+                assert.ok(tool.inputSchema.properties[required].description, `${tool.name}: ${required}`);
+            }
+            assert.ok(readme.includes(`\`#${tool.toolReferenceName}\``), `README does not mention the tool #${tool.toolReferenceName}`);
         }
     });
 

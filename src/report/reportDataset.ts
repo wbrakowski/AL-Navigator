@@ -1,3 +1,5 @@
+import { StringFunctions } from '../additional/stringFunctions';
+
 // Business Central adds a "<name>Format" field to the layout dataset for every decimal column
 const FORMAT_SUFFIX = 'format';
 
@@ -101,6 +103,22 @@ export function addDatasetColumns(alContent: string, fieldNames: string[]): stri
         .map(name => `${eol}${indentation}column(${name}; ${name})${eol}${indentation}{${eol}${indentation}}`)
         .join('');
     return alContent.substring(0, insertPosition) + columns + alContent.substring(insertPosition);
+}
+
+/**
+ * Renames a column in the dataset of an AL report. Its source expression stays unchanged.
+ * @returns undefined if the dataset has no such column. oldName is the name as it is written in AL.
+ */
+export function renameDatasetColumn(alContent: string, oldName: string, newName: string): { content: string; oldName: string } | undefined {
+    const declaration = new RegExp(`^([ \\t]*column\\s*\\(\\s*)(${StringFunctions.escapeRegExp(oldName)})\\s*;`, 'im').exec(alContent);
+    if (!declaration) {
+        return undefined;
+    }
+    const nameStart = declaration.index + declaration[1].length;
+    return {
+        content: alContent.substring(0, nameStart) + newName + alContent.substring(nameStart + declaration[2].length),
+        oldName: declaration[2]
+    };
 }
 
 function findLastMatch(regex: RegExp, text: string): RegExpExecArray | undefined {
