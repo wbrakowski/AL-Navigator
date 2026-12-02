@@ -121,9 +121,25 @@ export function getWordDatasetFields(layout: WordLayout): { name: string; uses: 
     return Array.from(fields.values());
 }
 
+// The XML files of a document are stored as UTF-8, the description of the report data often as UTF-16
+function decodeXmlFile(data: Buffer): { text: string; encode: (text: string) => Buffer } {
+    const bom = data.subarray(0, 2);
+    if (bom.length === 2 && bom[0] === 0xFF && bom[1] === 0xFE) {
+        return { text: data.toString('utf16le', 2), encode: text => Buffer.concat([bom, Buffer.from(text, 'utf16le')]) };
+    }
+    if (bom.length === 2 && bom[0] === 0xFE && bom[1] === 0xFF && data.length % 2 === 0) {
+        return {
+            text: Buffer.from(data.subarray(2)).swap16().toString('utf16le'),
+            encode: text => Buffer.concat([bom, Buffer.from(text, 'utf16le').swap16()])
+        };
+    }
+    return { text: data.toString('utf8'), encode: text => Buffer.from(text, 'utf8') };
+}
+
 /**
- * Renames a column in a Word layout: in the bindings and titles of its content controls
+ * Renames a column in a Word layout: in the bindings, titles and shown texts of its content controls
  * and in the description of the report data that is stored in the document.
+ * A layout that still shows the old name for a control that is already bound to the new name is completed.
  * @returns undefined if the layout does not use the column
  */
 export function renameFieldInWordLayout(data: Buffer, oldName: string, newName: string): Buffer | undefined {
@@ -133,27 +149,36 @@ export function renameFieldInWordLayout(data: Buffer, oldName: string, newName: 
     const binding = new RegExp(`(\\bw:xpath="[^"]*/(?:[A-Za-z0-9_]+:)?)${name}((?:\\[\\d+\\])?")`, 'g');
     // The title of a content control, e.g. "#Nav: /Header/DocumentNo"
     const title = new RegExp(`(<w:alias w:val="#Nav: [^"]*/)${name}(")`, 'g');
+    // A content control that is bound to the new name, up to the end of its content
+    const renamedControl = new RegExp(`<w:dataBinding\\b[^>]*\\bw:xpath="[^"]*/(?:[A-Za-z0-9_]+:)?${StringFunctions.escapeRegExp(newName)}(?:\\[\\d+\\])?"[\\s\\S]*?</w:sdtContent>`, 'g');
+    // In the layout, a control shows the name of its column until the report runs
+    const shownText = new RegExp(`(<w:t(?:\\s[^>]*)?>)${name}(</w:t>)`, 'g');
     const element = new RegExp(`<${name}>([^<]*)</${name}>`, 'g');
+    const emptyElement = new RegExp(`<${name}(\\s*/>)`, 'g');
     let changed = false;
 
     for (const entry of zip.getEntries()) {
-        let content: string;
+        const isDocumentPart = /^word\/.*\.xml$/i.test(entry.entryName);
+        if (!isDocumentPart && !/^customxml\/item\d*\.xml$/i.test(entry.entryName)) {
+            continue;
+        }
+        const file = decodeXmlFile(entry.getData());
         let renamed: string;
-        if (/^word\/.*\.xml$/i.test(entry.entryName)) {
-            content = entry.getData().toString('utf8');
-            renamed = content.replace(binding, `$1${newName}$2`).replace(title, `$1${newName}$2`);
-        } else if (/^customxml\/item\d*\.xml$/i.test(entry.entryName)) {
-            content = entry.getData().toString('utf8');
-            if (!content.includes(`<${WORD_DATA_ROOT}`)) {
-                continue;
-            }
+        if (isDocumentPart) {
+            renamed = file.text
+                .replace(binding, `$1${newName}$2`)
+                .replace(title, `$1${newName}$2`)
+                .replace(renamedControl, control => control.replace(shownText, `$1${newName}$2`));
+        } else if (file.text.includes(`<${WORD_DATA_ROOT}`)) {
             // The sample value of a column is its name
-            renamed = content.replace(element, (_, value) => `<${newName}>${value === oldName ? newName : value}</${newName}>`);
+            renamed = file.text
+                .replace(element, (_, value) => `<${newName}>${value === oldName ? newName : value}</${newName}>`)
+                .replace(emptyElement, `<${newName}$1`);
         } else {
             continue;
         }
-        if (renamed !== content) {
-            zip.updateFile(entry, Buffer.from(renamed, 'utf8'));
+        if (renamed !== file.text) {
+            zip.updateFile(entry, file.encode(renamed));
             changed = true;
         }
     }

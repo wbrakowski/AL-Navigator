@@ -157,6 +157,41 @@ suite('Word and Excel layouts', () => {
         assert.deepStrictEqual(new AdmZip(renamed).getEntries().map(entry => entry.entryName).sort(), Object.keys(WORD_LAYOUT).sort(), 'no file of the document is lost');
     });
 
+    test('renames the text that a content control shows in Word, but no other text', () => {
+        const layout = { ...WORD_LAYOUT };
+        layout['word/document.xml'] = layout['word/document.xml'].replace('</w:body>', '<w:p><w:r><w:t>Name</w:t></w:r></w:p></w:body>');
+        const document = entryOf(renameFieldInWordLayout(zipOf(layout), 'Name', 'CustomerName'), 'word/document.xml');
+
+        assert.ok(document.includes('/ns0:Customer[1]/ns0:CustomerName[1]" w:storeItemID="{1}" /><w:text /></w:sdtPr><w:sdtContent><w:r><w:t>CustomerName</w:t>'));
+        assert.ok(document.includes('<w:t>NameAndCity</w:t>'));
+        assert.ok(document.includes('<w:p><w:r><w:t>Name</w:t></w:r></w:p></w:body>'), 'text outside of the content control stays');
+    });
+
+    test('renames a column in a data description that is stored as UTF-16', () => {
+        const zip = new AdmZip(zipOf(WORD_LAYOUT));
+        const bom = Buffer.from([0xFF, 0xFE]);
+        const description = WORD_LAYOUT['customXML/item1.xml'].replace('<Name>Name</Name>', '<Name>Name</Name><Empty /><Umlaut>Größe</Umlaut>');
+        zip.updateFile('customXML/item1.xml', Buffer.concat([bom, Buffer.from(description, 'utf16le')]));
+
+        const renamed = new AdmZip(renameFieldInWordLayout(zip.toBuffer(), 'Name', 'CustomerName')).getEntry('customXML/item1.xml').getData();
+        assert.ok(renamed.subarray(0, 2).equals(bom), 'the encoding is kept');
+        const text = renamed.toString('utf16le', 2);
+        assert.ok(text.includes('<CustomerName>CustomerName</CustomerName><Empty /><Umlaut>Größe</Umlaut><NameAndCity>NameAndCity</NameAndCity>'));
+        assert.ok(!text.includes('<Name>'));
+    });
+
+    test('completes a layout whose controls are bound to the new name but still show the old one', () => {
+        const halfRenamed = { ...WORD_LAYOUT };
+        for (const part of ['word/document.xml', 'word/header1.xml']) {
+            halfRenamed[part] = halfRenamed[part].replace(/ns0:Name\[1\]"/g, 'ns0:CustomerName[1]"').replace(/Customer\/Name"/g, 'Customer/CustomerName"');
+        }
+        const completed = renameFieldInWordLayout(zipOf(halfRenamed), 'Name', 'CustomerName');
+
+        assert.ok(entryOf(completed, 'word/document.xml').includes('<w:sdtContent><w:r><w:t>CustomerName</w:t>'));
+        assert.ok(entryOf(completed, 'word/header1.xml').includes('<w:sdtContent><w:r><w:t>CustomerName</w:t>'));
+        assert.ok(entryOf(completed, 'customXML/item1.xml').includes('<CustomerName>CustomerName</CustomerName>'));
+    });
+
     test('renaming a column that a Word layout does not know changes nothing', () => {
         assert.strictEqual(renameFieldInWordLayout(zipOf(WORD_LAYOUT), 'DoesNotExist', 'NewName'), undefined);
     });
