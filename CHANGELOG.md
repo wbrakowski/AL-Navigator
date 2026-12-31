@@ -2,6 +2,11 @@
 
 All notable changes to the "AL Navigator" extension are documented here, newest version first.
 
+### **[1.2.1]**
+
+- **Fixed:** Updated minimatch in the extension packaging tools to address [excessive resource use](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [incorrect matching of escaped file names](https://github.com/advisories/GHSA-c859-jr93-m5j4). The extension's runtime dependencies are unchanged.
+- **Fixed:** Updated the test and packaging tools to prevent excessive resource use when parsing [YAML documents](https://github.com/advisories/GHSA-2xrw-5p2q-h55j) and [version ranges](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+
 ### **[1.2.0]**
 
 The report functions now work with Word and Excel layouts as well.

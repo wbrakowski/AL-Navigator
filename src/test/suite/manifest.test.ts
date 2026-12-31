@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
+import { satisfies } from 'semver';
 
 // From out/test/suite to the root folder of the extension
 const extensionRoot = path.resolve(__dirname, '..', '..', '..');
@@ -65,6 +66,21 @@ suite('Extension manifest', () => {
     test('only packages that the extension needs at runtime are dependencies', () => {
         assert.deepStrictEqual(Object.keys(manifest.dependencies).sort(), ['adm-zip', 'jsonc-parser']);
     });
+
+    const vulnerableRanges = {
+        minimatch: '>=7.0.0 <=11.0.7', // Dependabot #199 and #201
+        'js-yaml': '>=3.0.0 <3.15.3 || >=4.0.0 <4.3.3', // GHSA-2xrw-5p2q-h55j
+        semver: '<5.7.3 || >=6.0.0 <6.3.2 || >=7.0.0 <7.8.6' // GHSA-rfgr-cjwv-66j6
+    };
+    const lock = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'package-lock.json'), 'utf8'));
+    for (const [name, range] of Object.entries(vulnerableRanges)) {
+        test(`the lockfile excludes vulnerable ${name} versions`, () => {
+            for (const location of Object.keys(lock.packages).filter(key => key.endsWith(`node_modules/${name}`))) {
+                const version = lock.packages[location].version;
+                assert.ok(!satisfies(version, range), `${location}@${version} matches ${range}`);
+            }
+        });
+    }
 
     test('the README documents every command and every setting', () => {
         for (const command of contributedCommands) {
