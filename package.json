@@ -340,7 +340,7 @@
 	"overrides": {
 		"linkify-it": "^5.0.1",
 		"serialize-javascript": "^7.1.0",
-		"js-yaml": "^4.3.2",
+		"js-yaml": "^4.3.3",
 		"@azure/msal-node": "^7.1.1",
 		"brace-expansion@^2.0.1": "^2.1.7"
 	},
