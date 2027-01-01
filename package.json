@@ -2,7 +2,7 @@
 	"name": "al-navigator",
 	"displayName": "AL Navigator",
 	"description": "Create variables and parameters like a pro. Select the startup object in your launch.json with one click. Copy, analyze and fix reports including their layouts, by hand or with your AI agent. Look up Microsoft translations on hover.",
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"publisher": "wbrakowski",
 	"license": "MIT",
 	"url": "https://github.com/wbrakowski/al-navigator",
@@ -324,7 +324,6 @@
 		"test": "node ./out/test/runTest.js"
 	},
 	"devDependencies": {
-		"@types/glob": "^8.1.0",
 		"@types/mocha": "^10.0.0",
 		"@types/node": "^18.0.0",
 		"@types/vscode": "~1.95.0",
@@ -332,6 +331,7 @@
 		"@vscode/vsce": "^4.1.1",
 		"glob": "^15.0.14",
 		"mocha": "^10.8.2",
+		"semver": "^7.8.6",
 		"typescript": "^4.9.5"
 	},
 	"extensionDependencies": [
@@ -340,9 +340,12 @@
 	"overrides": {
 		"linkify-it": "^5.0.1",
 		"serialize-javascript": "^7.1.0",
-		"js-yaml": "^4.3.2",
+		"js-yaml": "^4.3.3",
 		"@azure/msal-node": "^7.1.1",
-		"brace-expansion@^2.0.1": "^2.1.7"
+		"brace-expansion@^2.0.1": "^2.1.7",
+		"@vscode/vsce": {
+			"minimatch@^10": "^11.0.31"
+		}
 	},
 	"dependencies": {
 		"adm-zip": "^0.6.0",
