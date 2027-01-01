@@ -255,6 +255,12 @@ Visual Studio Code 1.95 or newer, and these extensions:
 
 ---
 
+## Running the tests
+
+Contributors need **Node.js 24.5 or later** to run the test suite. From the repository root, run `npm ci` to install the locked dependencies, then `npm test` to compile the extension and run the tests in an isolated VS Code instance. The first run downloads VS Code.
+
+---
+
 ## Privacy
 
 AL Navigator does not collect or send any usage data. The only network access is the one-time download of the Microsoft translation file for your target language when you use the translation features.

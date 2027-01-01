@@ -82,6 +82,31 @@ suite('Extension manifest', () => {
         });
     }
 
+    function unsupportedTestPackages(packages: Record<string, { version?: string; deprecated?: string }>): string[] {
+        return Object.keys(packages).filter(location => {
+            if (location.endsWith('node_modules/inflight')) {
+                return true;
+            }
+            if (!location.endsWith('node_modules/glob')) {
+                return false;
+            }
+            const { version, deprecated } = packages[location];
+            return !!deprecated || !satisfies(version, manifest.devDependencies.glob);
+        });
+    }
+
+    test('all glob copies match the project range and the lockfile excludes deprecated glob and inflight', () => {
+        assert.deepStrictEqual(unsupportedTestPackages(lock.packages), []);
+    });
+
+    test('a nested glob 8 is rejected even without npm deprecation metadata', () => {
+        const nested = 'node_modules/mocha/node_modules/glob';
+        assert.deepStrictEqual(unsupportedTestPackages({
+            'node_modules/glob': lock.packages['node_modules/glob'],
+            [nested]: { version: '8.1.0' }
+        }), [nested]);
+    });
+
     test('the README documents every command and every setting', () => {
         for (const command of contributedCommands) {
             assert.ok(readme.includes(command.title), `README does not mention the command "${command.title}"`);

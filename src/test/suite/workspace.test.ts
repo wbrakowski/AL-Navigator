@@ -9,6 +9,25 @@ import { UpdateTypes } from '../../additional/updateTypes';
 import * as FolderHelper from '../../files/folderHelper';
 import { createTempDir, removeTempDir } from './testHelper';
 
+suite('VS Code test environment', () => {
+    // The F5 test configuration uses the developer's own settings.
+    if (process.env.AL_NAVIGATOR_TEST_PROFILE === 'isolated') {
+        test('the isolated profile disables chat services and plugin updates', () => {
+            const settings = vscode.workspace.getConfiguration();
+            assert.strictEqual(settings.get('chat.disableAIFeatures'), true);
+            assert.strictEqual(settings.get('extensions.autoUpdate'), 'off');
+        });
+
+        test('the isolated profile disables remote agent discovery before sign-in', () => {
+            assert.strictEqual(vscode.workspace.getConfiguration('chat').get('remoteAgentHostsEnabled'), false);
+        });
+    }
+
+    test('telemetry is disabled in the test host', () => {
+        assert.strictEqual(vscode.env.isTelemetryEnabled, false);
+    });
+});
+
 suite('ALFiles', () => {
     let alFiles: ALFiles;
     let tempDir: string;
