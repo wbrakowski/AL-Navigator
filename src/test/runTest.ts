@@ -13,6 +13,17 @@ async function main() {
 	let failed = false;
 
 	try {
+		// The suite tests agent tools directly and needs no signed-in chat services or plugin updates.
+		const userDataDir = path.join(tempDir, 'user-data');
+		const settingsDir = path.join(userDataDir, 'User');
+		fs.mkdirSync(settingsDir, { recursive: true });
+		fs.writeFileSync(path.join(settingsDir, 'settings.json'), JSON.stringify({
+			'chat.disableAIFeatures': true,
+			// Prevent cloud session discovery from requesting a GitHub session during startup.
+			'chat.remoteAgentHostsEnabled': false,
+			'extensions.autoUpdate': 'off'
+		}));
+
 		// The folder containing the Extension Manifest package.json
 		// Passed to `--extensionDevelopmentPath`
 		const extensionDevelopmentPath = path.resolve(__dirname, '../../');
@@ -26,11 +37,14 @@ async function main() {
 		await runTests({
 			extensionDevelopmentPath,
 			extensionTestsPath,
+			extensionTestsEnv: { AL_NAVIGATOR_TEST_PROFILE: 'isolated' },
 			launchArgs: [
 				workspaceFolder,
 				'--disable-extensions',
+				// Keep VS Code's background telemetry requests out of the isolated test host.
+				'--disable-telemetry',
 				'--disable-workspace-trust',
-				`--user-data-dir=${path.join(tempDir, 'user-data')}`
+				`--user-data-dir=${userDataDir}`
 			]
 		});
 	} catch (err) {
