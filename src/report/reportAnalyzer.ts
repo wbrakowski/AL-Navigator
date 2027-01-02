@@ -5,7 +5,7 @@ import { ReportFontFixer, replaceDocumentContent } from './reportFontFixer';
 import { RdlExpressionFixer } from './rdlExpressionFixer';
 import { getBaseReportName, isProcessingOnlyReport, isReportObject } from './reportAlText';
 import { addDatasetColumns, removeDatasetColumns } from './reportDataset';
-import { ALL_ANALYSIS_TYPES, analyzeReport, AnalysisType, findReportOfLayout, readBaseReport, ReportAnalysis, resolveReportLayouts } from './reportFiles';
+import { ALL_ANALYSIS_TYPES, AnalysisType, findReportOfLayout, readBaseReport, ReportAnalysis, resolveReportLayouts } from './reportFiles';
 import { ReportFinding } from './reportFindings';
 import { ReportDiagnostics } from './reportDiagnostics';
 
@@ -179,14 +179,9 @@ export class ReportAnalyzer {
 
         const al = alDocument ? { uri: alDocument.uri, content: alDocument.getText() } : undefined;
         const rdlcPath = rdlDocument ? rdlDocument.uri.fsPath : undefined;
-        const analysis = await analyzeReport({ rdlcPath, rdlContent: rdlDocument ? rdlDocument.getText() : undefined, al }, types);
-        ReportDiagnostics.get().publish({
-            layoutPath: rdlcPath,
-            alPath: alDocument ? alDocument.uri.fsPath : undefined,
-            otherLayoutFiles: analysis.otherLayoutFiles,
-            types,
-            findings: analysis.findings
-        });
+        const analysis = await ReportDiagnostics.get().analyzeAndPublish({
+            rdlcPath, rdlContent: rdlDocument ? rdlDocument.getText() : undefined, al
+        }, types);
 
         await this.showResults(this.toResults(types, analysis), rdlDocument, alDocument);
     }
