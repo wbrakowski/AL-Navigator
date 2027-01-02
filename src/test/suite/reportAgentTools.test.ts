@@ -373,6 +373,17 @@ suite('Report problems and agent tools', () => {
         assert.deepStrictEqual(reportProblems(REPORT_FILE), []);
     });
 
+    test('replacing and deleting a layout on disk updates the problems', async function () {
+        this.timeout(15000);
+        await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE) });
+        assert.strictEqual(reportProblems(LAYOUT_FILE).length, 4);
+        const replacement = writeWorkspaceFile(`${LAYOUT_FILE}.tmp`, LAYOUT.replace('<FontFamily>Arial</FontFamily>', '<FontFamily>Segoe UI</FontFamily>'));
+        fs.renameSync(replacement, workspacePath(LAYOUT_FILE));
+        await waitFor(() => reportProblems(LAYOUT_FILE).length === 3, 'the replacement layout to be analyzed');
+        fs.unlinkSync(workspacePath(LAYOUT_FILE));
+        await waitFor(() => reportProblems(LAYOUT_FILE).length === 0 && reportProblems(REPORT_FILE).length === 0, 'the deleted layout to clear the report problems');
+    });
+
     test('a change of the files on disk updates the problems', async function () {
         this.timeout(15000);
         await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE) });
@@ -385,6 +396,382 @@ suite('Report problems and agent tools', () => {
         writeWorkspaceFile(REPORT_FILE, REPORT.replace('column(Unused; Address) { }', 'column(Missing; Address) { }'));
         await waitFor(() => reportProblems(LAYOUT_FILE).length === 2 && reportProblems(REPORT_FILE).length === 0, 'the dataset problems to disappear');
         assert.deepStrictEqual(reportProblems(LAYOUT_FILE).map(problem => problem.code), ['style-without-font', 'expression']);
+    });
+
+    suite('Report refresh notifications', () => {
+        let diagnostics: ReportDiagnostics;
+        let cleanup: Array<() => void>;
+
+        setup(() => {
+            diagnostics = ReportDiagnostics.get();
+            cleanup = [];
+        });
+
+        teardown(() => cleanup.reverse().forEach(restore => restore()));
+
+        function waitForProblems(condition: () => boolean): Promise<void> {
+            if (condition()) {
+                return Promise.resolve();
+            }
+            return new Promise(resolve => {
+                const listener = vscode.languages.onDidChangeDiagnostics(() => {
+                    if (condition()) {
+                        listener.dispose();
+                        resolve();
+                    }
+                });
+                cleanup.push(() => listener.dispose());
+            });
+        }
+
+        function controlWorkspaceWatcher(): vscode.EventEmitter<vscode.Uri> {
+            const previous = diagnostics;
+            const createWatcher = vscode.workspace.createFileSystemWatcher;
+            const changes = new vscode.EventEmitter<vscode.Uri>();
+            cleanup.push(() => {
+                changes.dispose();
+                if (diagnostics !== previous) {
+                    diagnostics.dispose();
+                }
+                ReportDiagnostics['instance'] = previous;
+            });
+            // Deliver the workspace event even when the recursive watcher misses the new tree.
+            try {
+                vscode.workspace.createFileSystemWatcher = () => ({
+                    ignoreCreateEvents: true, ignoreChangeEvents: false, ignoreDeleteEvents: true,
+                    onDidChange: changes.event,
+                    onDidCreate: () => new vscode.Disposable(() => {}),
+                    onDidDelete: () => new vscode.Disposable(() => {}),
+                    dispose: () => changes.dispose()
+                });
+                ReportDiagnostics['instance'] = undefined;
+                diagnostics = ReportDiagnostics.get();
+            } finally {
+                vscode.workspace.createFileSystemWatcher = createWatcher;
+            }
+            return changes;
+        }
+
+        test('watching follows a replaced ancestor directory', async () => {
+            const changes = controlWorkspaceWatcher();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            diagnostics.publish({ layoutPath, otherLayoutFiles: [], types: ['fonts'], findings: findFontFindings(LAYOUT) });
+            assert.strictEqual(reportProblems(LAYOUT_FILE)[0].message, 'Font "Arial" should be Segoe UI');
+            fs.renameSync(workspacePath('src'), workspacePath('backup'));
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Tahoma'));
+            changes.fire(vscode.Uri.file(layoutPath));
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Tahoma'));
+
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Verdana'));
+            // Linux must observe the next edit through the rebound native handle.
+            if (process.platform !== 'linux') {
+                changes.fire(vscode.Uri.file(layoutPath));
+            }
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Verdana'));
+        });
+
+        // Deliver exactly one notification per write, independently of platform and timing.
+        function controlNotifications(): (filePath: string) => void {
+            const schedule = diagnostics['schedule'];
+            cleanup.push(() => { diagnostics['schedule'] = schedule; });
+            diagnostics['schedule'] = () => {};
+            return schedule.bind(diagnostics);
+        }
+
+        function pauseBaseLookup(controlEvents = true) {
+            const extension = writeWorkspaceFile('src/report/Overview.ReportExt.al', [
+                'reportextension 50101 OverviewExt extends "Customer Overview"',
+                '{',
+                "    RDLCLayout = './src/report/CustomerOverview.rdlc';",
+                '    dataset { add(Customer) {',
+                '        column(Missing; City) { }',
+                '    } }',
+                '}'
+            ].join('\n'));
+            let started: () => void;
+            let resume: () => void;
+            const reading = new Promise<void>(resolve => { started = resolve; });
+            const paused = new Promise<void>(resolve => { resume = resolve; });
+            const findFiles = vscode.workspace.findFiles;
+            cleanup.push(() => {
+                resume();
+                vscode.workspace.findFiles = findFiles;
+            });
+            vscode.workspace.findFiles = async () => {
+                started();
+                await paused;
+                return [vscode.Uri.file(workspacePath(REPORT_FILE))];
+            };
+            return { extension, reading, resume, notify: controlEvents ? controlNotifications() : undefined };
+        }
+
+        test('explicit refresh waits for a newer disk change', async () => {
+            const { extension, reading, resume, notify } = pauseBaseLookup();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            diagnostics.publish({ layoutPath, alPath: extension, otherLayoutFiles: [], types: ['fonts', 'dataset'], findings: findFontFindings(LAYOUT) });
+            const refresh = diagnostics.refreshFile(layoutPath);
+            await reading;
+
+            // A different report must finish even while this extension's lookup is paused.
+            const other = 'src/report/Independent.rdlc';
+            const otherPath = writeWorkspaceFile(other, LAYOUT);
+            diagnostics.publish({ layoutPath: otherPath, otherLayoutFiles: [], types: ['fonts'], findings: findFontFindings(LAYOUT) });
+            writeWorkspaceFile(other, LAYOUT.replace('Arial', 'Verdana'));
+            await diagnostics.refreshFile(otherPath);
+            assert.strictEqual(reportProblems(other)[0].message, 'Font "Verdana" should be Segoe UI');
+
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Tahoma'));
+            notify(layoutPath);
+            resume();
+            await refresh;
+            assert.strictEqual(reportProblems(LAYOUT_FILE)[0].message, 'Font "Tahoma" should be Segoe UI');
+
+            // Completing the extension refresh must leave the other layout's replacement window open.
+            const lookup = pauseBaseLookup();
+            const active = diagnostics.refreshFile(layoutPath);
+            await lookup.reading;
+            fs.unlinkSync(otherPath);
+            notify(otherPath);
+            lookup.resume();
+            await active;
+            assert.strictEqual(reportProblems(other)[0].message, 'Font "Verdana" should be Segoe UI');
+            writeWorkspaceFile(other, LAYOUT.replace('Arial', 'Calibri'));
+            notify(otherPath);
+            await waitForProblems(() => reportProblems(other)[0]?.message.includes('Calibri'));
+        });
+
+        test('explicit refresh follows a replaced ancestor', async () => {
+            const changes = controlWorkspaceWatcher();
+            const { extension, reading, resume } = pauseBaseLookup(false);
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            diagnostics.publish({ layoutPath, alPath: extension, otherLayoutFiles: [], types: ['fonts', 'dataset'], findings: findFontFindings(LAYOUT) });
+            const refresh = diagnostics.refreshFile(layoutPath);
+            await reading;
+
+            fs.renameSync(workspacePath('src'), workspacePath('backup'));
+            writeWorkspaceFile(REPORT_FILE, REPORT);
+            writeWorkspaceFile('src/report/Overview.ReportExt.al', readWorkspaceFile('backup/report/Overview.ReportExt.al'));
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Verdana'));
+            // On Linux the identity check at commit is the first indication of the move.
+            if (process.platform !== 'linux') {
+                changes.fire(vscode.Uri.file(layoutPath));
+            }
+            resume();
+            await refresh;
+            assert.strictEqual(reportProblems(LAYOUT_FILE)[0].message, 'Font "Verdana" should be Segoe UI');
+        });
+
+        test('a late agent result preserves newer editor findings', async () => {
+            const { extension, reading, resume, notify } = pauseBaseLookup();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE) });
+            const earlier = analyzeReportForAgent({ filePath: extension });
+            await reading;
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Verdana'));
+            notify(layoutPath);
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Verdana'));
+
+            await openWorkspaceFile(REPORT_FILE);
+            dialogs.pick('Analyze Report Fonts').press('Close');
+            await ReportAnalyzer.analyzeReport();
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE).map(problem => problem.code), ['font', 'style-without-font']);
+            resume();
+            assert.strictEqual((await earlier).fonts[0].font, 'Arial');
+            assert.strictEqual(reportProblems(LAYOUT_FILE)[0].message, 'Font "Verdana" should be Segoe UI');
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE).map(problem => problem.code), ['font', 'style-without-font']);
+        });
+
+        test('a late editor result cannot restore a deleted layout', async () => {
+            const { reading, resume } = pauseBaseLookup();
+            const filePath = workspacePath(REPORT_FILE);
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            await analyzeReportForAgent({ filePath });
+            await openWorkspaceFile('src/report/Overview.ReportExt.al');
+            dialogs.pick('Analyze All').press('Close');
+            const earlier = ReportAnalyzer.analyzeReport();
+            await reading;
+            fs.unlinkSync(layoutPath);
+            await diagnostics.refreshFile(layoutPath);
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE), []);
+
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Tahoma'));
+            await analyzeReportForAgent({ filePath });
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Tahoma'));
+            resume();
+            await earlier;
+            assert.strictEqual(reportProblems(LAYOUT_FILE)[0].message, 'Font "Tahoma" should be Segoe UI');
+            assert.ok(reportProblems(LAYOUT_FILE).some(problem => problem.code === 'missing-column'));
+        });
+
+        test('deleted paths retain no pending change', async () => {
+            controlNotifications();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            await analyzeReportForAgent({ filePath: workspacePath(REPORT_FILE) });
+            fs.unlinkSync(layoutPath);
+            await diagnostics.refreshFile(layoutPath);
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE), []);
+
+            const replacement = LAYOUT.replace('Arial', 'Verdana');
+            writeWorkspaceFile(LAYOUT_FILE, replacement);
+            diagnostics.publish({ layoutPath, otherLayoutFiles: [], types: ['fonts'], findings: findFontFindings(replacement) });
+            assert.strictEqual(reportProblems(LAYOUT_FILE)[0].message, 'Font "Verdana" should be Segoe UI');
+        });
+
+        test('publishing preserves a pending layout change', async () => {
+            const { extension, reading, resume, notify } = pauseBaseLookup();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            diagnostics.publish({ layoutPath, otherLayoutFiles: [], types: ['expressions'], findings: findExpressionFindings(LAYOUT) });
+            const analysis = analyzeReportForAgent({ filePath: extension });
+            await reading;
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Tahoma'));
+            notify(layoutPath);
+            resume();
+            assert.strictEqual((await analysis).fonts[0].font, 'Arial', 'the published analysis read the earlier layout');
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Tahoma'));
+            assert.ok(reportProblems(LAYOUT_FILE).some(problem => problem.code === 'expression'));
+
+            // This time the disk refresh finishes before the earlier snapshot is published.
+            const completedLookup = vscode.workspace.findFiles;
+            const lookup = pauseBaseLookup();
+            const delayed = analyzeReportForAgent({ filePath: extension });
+            await lookup.reading;
+            vscode.workspace.findFiles = completedLookup;
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Verdana'));
+            notify(layoutPath);
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Verdana'));
+            lookup.resume();
+            assert.strictEqual((await delayed).fonts[0].font, 'Tahoma');
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Verdana'));
+
+            const lastLookup = pauseBaseLookup();
+            const beforeDeletion = analyzeReportForAgent({ filePath: extension });
+            await lastLookup.reading;
+            fs.unlinkSync(layoutPath);
+            notify(layoutPath);
+            await waitForProblems(() => reportProblems(LAYOUT_FILE).length === 0);
+            lastLookup.resume();
+            assert.strictEqual((await beforeDeletion).fonts[0].font, 'Verdana');
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE), []);
+        });
+
+        test('a completed edit also updates newly selected checks', async () => {
+            const { extension, reading, resume, notify } = pauseBaseLookup();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            diagnostics.publish({ layoutPath, otherLayoutFiles: [], types: ['expressions'], findings: findExpressionFindings(LAYOUT) });
+            const analysis = analyzeReportForAgent({ filePath: extension });
+            await reading;
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('=Code.GetData', '=Fields!No.Value').replace('Arial', 'Verdana'));
+            notify(layoutPath);
+            await waitForProblems(() => reportProblems(LAYOUT_FILE).length === 0);
+            resume();
+            assert.strictEqual((await analysis).fonts[0].font, 'Arial');
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Verdana'));
+            assert.ok(!reportProblems(LAYOUT_FILE).some(problem => problem.code === 'expression'));
+        });
+
+        test('publication checks a layout recreated after deletion', async () => {
+            const { extension, reading, resume, notify } = pauseBaseLookup();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            diagnostics.publish({ layoutPath, otherLayoutFiles: [], types: ['fonts'], findings: findFontFindings(LAYOUT) });
+            const analysis = analyzeReportForAgent({ filePath: extension });
+            await reading;
+            fs.unlinkSync(layoutPath);
+            notify(layoutPath);
+            await waitForProblems(() => reportProblems(LAYOUT_FILE).length === 0);
+
+            writeWorkspaceFile(LAYOUT_FILE, LAYOUT.replace('Arial', 'Verdana'));
+            notify(layoutPath);
+            resume();
+            assert.strictEqual((await analysis).fonts[0].font, 'Arial');
+            assert.ok(!reportProblems(LAYOUT_FILE).some(problem => problem.code === 'font' && problem.message.includes('Arial')));
+            await waitForProblems(() => reportProblems(LAYOUT_FILE)[0]?.message.includes('Verdana'));
+            assert.ok(reportProblems(LAYOUT_FILE).some(problem => problem.code === 'expression'));
+        });
+
+        test('clearing releases a paused refresh and discards its result', async () => {
+            const { extension, reading, resume } = pauseBaseLookup();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            diagnostics.publish({ layoutPath, alPath: extension, otherLayoutFiles: [], types: ['fonts', 'dataset'], findings: findFontFindings(LAYOUT) });
+            const refresh = diagnostics.refreshFile(layoutPath);
+            await reading;
+            diagnostics.clear();
+            await refresh;
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE), []);
+
+            resume();
+            // Let the suspended lookup and its promise continuations finish.
+            await new Promise<void>(resolve => setImmediate(resolve));
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE), []);
+        });
+
+        test('changing analysis types after a refresh publishes once', async () => {
+            const notify = controlNotifications();
+            const layoutPath = workspacePath(LAYOUT_FILE);
+            const alPath = workspacePath(REPORT_FILE);
+            await analyzeReportForAgent({ filePath: alPath });
+            const edited = LAYOUT.replace('=Code.GetData', '=Fields!No.Value');
+            writeWorkspaceFile(LAYOUT_FILE, edited);
+            await diagnostics.refreshFile(layoutPath);
+            assert.ok(!reportProblems(LAYOUT_FILE).some(problem => problem.code === 'expression'));
+
+            const other = 'src/report/Independent.rdlc';
+            const otherPath = writeWorkspaceFile(other, LAYOUT);
+            diagnostics.publish({ layoutPath: otherPath, otherLayoutFiles: [], types: ['fonts'], findings: findFontFindings(LAYOUT) });
+            let rebuilds = 0;
+            const collection = diagnostics['collection'];
+            const clear = collection.clear;
+            cleanup.push(() => { collection.clear = clear; });
+            collection.clear = () => {
+                rebuilds++;
+                clear.call(collection);
+            };
+
+            diagnostics.publish({ layoutPath, alPath, otherLayoutFiles: [], types: ['fonts'], findings: findFontFindings(edited) });
+            assert.deepStrictEqual(reportProblems(LAYOUT_FILE).map(problem => problem.code), ['font', 'style-without-font']);
+            assert.strictEqual(rebuilds, 1);
+            // A later debounced event lets any extra refresh from the selection change run first.
+            writeWorkspaceFile(other, LAYOUT.replace('Arial', 'Verdana'));
+            notify(otherPath);
+            await waitForProblems(() => reportProblems(other)[0]?.message.includes('Verdana'));
+            assert.strictEqual(rebuilds, 2, 'only the independent edit should rebuild again');
+        });
+
+        test('shared layouts rebuild the collection once per AL change', async () => {
+            const notify = controlNotifications();
+            const second = 'src/report/Second.rdlc';
+            writeWorkspaceFile(second, LAYOUT);
+            const report = REPORT.replace("    RDLCLayout = './src/report/CustomerOverview.rdlc';", [
+                '    rendering',
+                '    {',
+                "        layout(First) { Type = RDLC; LayoutFile = './src/report/CustomerOverview.rdlc'; }",
+                "        layout(Second) { Type = RDLC; LayoutFile = './src/report/Second.rdlc'; }",
+                '    }'
+            ].join('\n'));
+            const filePath = writeWorkspaceFile(REPORT_FILE, report);
+            await analyzeReportForAgent({ filePath });
+            await analyzeReportForAgent({ filePath, layoutPath: second });
+            const missing = () => [LAYOUT_FILE, second].map(file => reportProblems(file).some(problem => problem.code === 'missing-column'));
+            assert.deepStrictEqual(missing(), [true, true]);
+
+            let rebuilds = 0;
+            const collection = diagnostics['collection'];
+            const clear = collection.clear;
+            cleanup.push(() => { collection.clear = clear; });
+            collection.clear = () => {
+                rebuilds++;
+                clear.call(collection);
+            };
+            writeWorkspaceFile(REPORT_FILE, report.replace('column(Unused;', 'column(Missing;'));
+            await diagnostics.refreshFile(filePath);
+            assert.deepStrictEqual(missing(), [false, false]);
+            assert.strictEqual(rebuilds, 1, 'explicit refresh');
+
+            rebuilds = 0;
+            writeWorkspaceFile(REPORT_FILE, report);
+            notify(filePath);
+            await waitForProblems(() => missing().every(Boolean));
+            assert.strictEqual(rebuilds, 1, 'disk notification');
+        });
     });
 
     test('the problems of a deleted report disappear, other reports keep theirs', async () => {

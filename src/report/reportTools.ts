@@ -9,7 +9,7 @@ import { variableSync } from '../al/report/variableSync';
 import { isReportObject } from './reportAlText';
 import { extractDatasetColumnNames, renameDatasetColumn } from './reportDataset';
 import { ReportDiagnostics } from './reportDiagnostics';
-import { ALL_ANALYSIS_TYPES, analyzeReport, findReportFiles, readTextFile, resolveReportLayouts, resolveWorkspacePath, writeTextFile } from './reportFiles';
+import { ALL_ANALYSIS_TYPES, findReportFiles, readTextFile, resolveReportLayouts, resolveWorkspacePath, writeTextFile } from './reportFiles';
 import { summarizeFindings } from './reportFindings';
 import { ReportFontFixer } from './reportFontFixer';
 import { summarizeExcelLayout, summarizeLayout, summarizeWordLayout } from './reportLayoutSummary';
@@ -73,8 +73,7 @@ export async function analyzeReportForAgent(input: ReportFileInput) {
     }
     const al = files.alPath ? { uri: vscode.Uri.file(files.alPath), content: readTextFile(files.alPath) } : undefined;
     const types = ALL_ANALYSIS_TYPES.filter(type => type === 'dataset' ? !!al : !!rdlcPath);
-    const analysis = await analyzeReport({ rdlcPath, al }, types);
-    ReportDiagnostics.get().publish({ layoutPath: rdlcPath, alPath: files.alPath, otherLayoutFiles: analysis.otherLayoutFiles, types, findings: analysis.findings });
+    const analysis = await ReportDiagnostics.get().analyzeAndPublish({ rdlcPath, al }, types);
 
     const { missingColumns, unusedColumns, ...layoutFindings } = summarizeFindings(analysis.findings);
     const notes: string[] = [];
